@@ -137,6 +137,26 @@ rm key.pem cert.pem xtools.p12 cert.cnf
 
 拖到屏幕边缘吸附还没做（S2）。
 
+### 右键菜单
+
+在访达右键菜单里加功能（功能范围参考超级右键，方案见 [docs/mac-toolbox-finder-menu.md](../../docs/mac-toolbox-finder-menu.md)）。
+靠打包在 `xTools.app/Contents/PlugIns/xToolsFinder.appex` 里的访达扩展实现，要先在「系统设置 → 通用 → 登录项与扩展 → 访达」里勾选 xTools，
+或在终端运行 `pluginkit -e use -i io.github.wymanlee01.xtools.finder`。
+
+| 功能 | 操作 |
+|---|---|
+| 新建文件 | 空白处右键「新建文件 ▸」：文本、Markdown、RTF、Word、Excel（内置，可在设置里关掉）+ 模板目录里的文件；重名自动改名为「未命名 2」；建好后在访达里选中，按回车改名；可选新建后自动打开 |
+| 拷贝路径 | 选中文件右键：拷贝它们的路径（每项一行）；空白处右键：拷贝当前目录 |
+| 剪切 / 粘贴 | 选中文件右键「剪切」（同时写进剪贴板），到目标目录空白处右键「粘贴 N 项」移动过去；剪贴板又复制了别的就失效 |
+| 复制到 / 移动到 | 选中文件右键「复制到 ▸」「移动到 ▸」：常用目录或「选择文件夹…」；重名自动改名为「名称 2」，不覆盖；文件夹不能放进它自己里面 |
+| 用 App 打开 | 「用 App 打开 ▸」：终端、iTerm2、Warp、VSCode、Cursor、JetBrains 系列、Sublime Text、Typora（只列本机装了的），可添加其他 App；选中文件夹打开它，选中文件打开所在目录，空白处打开当前目录 |
+| 添加到常用目录 | 只选中一个文件夹时右键 |
+| 启动 xTools | xTools 没在运行时，右键菜单里只有「拷贝路径」和这一项 |
+
+自定义模板放在 `~/Library/Application Support/xTools/finder-templates/`（设置页可以添加、打开这个目录），放进去的文件会马上出现在菜单里。
+扩展在沙盒里运行，只负责生成菜单；和主程序之间用分布式通知通信（内容是 JSON）。
+iCloud、OneDrive 这类云盘目录里系统不显示访达扩展的菜单。
+
 ## 偏好设置
 
 菜单栏「偏好设置…」（⌘,）打开；隐藏菜单栏图标后，再次打开 xTools.app 即可打开。布局按 iShot 复刻（900×700，左侧菜单）。
@@ -151,6 +171,8 @@ rm key.pem cert.pem xtools.p12 cert.cnf
 | 粘贴板 | 打开面板快捷键；最多保存条数、保存天数、是否记录图片 / 文件；自动粘贴、默认纯文本；忽略的应用；清空历史 |
 | OCR | 全局快捷键；取消换行、始终保存到剪切板、不打开窗口直接保存到剪切板 |
 | 分屏 | 每个动作的快捷键（可清空）；窗口间距 0～20 点；忽略的应用；辅助功能权限状态 |
+| 右键菜单 | 访达扩展是否开启、去开启、命令开启（可拷贝）；内置模板开关、添加模板文件、打开模板目录、新建后自动打开；菜单项说明 |
+| 右键菜单 · App 与目录 | 「用 App 打开」显示哪些 App、添加 App；常用目录（添加、移除） |
 | 通用 | 隐藏菜单栏图标、开机自启动（需要应用放在“应用程序”文件夹）、检查更新（每天启动时自动查一次，可关；发现新版本可安装并重启或跳过）、权限、初始化 |
 
 > 和 iShot 默认一致：复制、保存的截图默认加 18 点阴影和 18 点圆角，可在「截图 · 偏好设置」关掉。
@@ -167,7 +189,10 @@ Sources/
 ├── FeatureOCR/         # OCR 模块（实现 OCRService，通过 CaptureService 框选）
 ├── FeatureRecord/      # 录屏模块（通过 CaptureService 框选，ScreenCaptureKit + AVAssetWriter）
 ├── FeatureClipboard/   # 粘贴板模块（底座的剪贴板监听 + PinService）
-└── FeatureWindow/      # 分屏模块（辅助功能接口移动和缩放窗口）
+├── FeatureWindow/      # 分屏模块（辅助功能接口移动和缩放窗口）
+├── FeatureFinderMenu/  # 右键菜单模块（和访达扩展握手、执行文件操作）
+├── FinderMenuShared/   # 访达扩展和主程序共用的消息格式、路径规则
+└── FinderExtension/    # 访达扩展（打包成 xToolsFinder.appex，沙盒运行）
 ```
 
 新增功能模块：建 `Sources/FeatureXxx/`，实现 `ToolModule`，在 `Package.swift` 和 `AppDelegate.modules` 各加一行。

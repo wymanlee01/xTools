@@ -32,6 +32,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>xTools</string>
     <key>CFBundleExecutable</key><string>xTools</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <!-- 系统界面和文件显示名用中文（如“下载”“终端”），和访达一致 -->
+    <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+    <key>CFBundleAllowMixedLocalizations</key><true/>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
     <!-- 检查更新：从这个仓库的 GitHub Releases 取最新版本 -->
@@ -44,6 +47,33 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+# 访达扩展：放在 PlugIns 下，bundle id 必须以主程序的开头；先带沙盒签扩展，再签整个 app
+EXT="$APP/Contents/PlugIns/xToolsFinder.appex"
+mkdir -p "$EXT/Contents/MacOS"
+cp "$BIN_DIR/FinderExtension" "$EXT/Contents/MacOS/xToolsFinder"
+cat > "$EXT/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>io.github.wymanlee01.xtools.finder</string>
+    <key>CFBundleName</key><string>xTools</string>
+    <key>CFBundleDisplayName</key><string>xTools</string>
+    <key>CFBundleExecutable</key><string>xToolsFinder</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.FinderSync</string>
+        <key>NSExtensionPrincipalClass</key><string>FinderExt</string>
+    </dict>
+</dict>
+</plist>
+PLIST
+codesign --force --sign "${SIGN_IDENTITY:--}" --entitlements scripts/finder-ext.entitlements "$EXT"
 
 codesign --force --sign "${SIGN_IDENTITY:--}" "$APP"
 echo "已生成 $APP $VERSION（签名：${SIGN_IDENTITY:-临时签名}）"

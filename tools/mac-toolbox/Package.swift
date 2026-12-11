@@ -22,12 +22,21 @@ let package = Package(
         .target(name: "FeatureClipboard", dependencies: ["ToolboxCore"]),
         // 功能模块：分屏（用辅助功能接口移动和缩放其他应用的窗口）
         .target(name: "FeatureWindow", dependencies: ["ToolboxCore"]),
+        // 功能模块：右键菜单（和访达扩展握手、执行扩展转来的文件操作）
+        .target(name: "FeatureFinderMenu", dependencies: ["ToolboxCore", "FinderMenuShared"]),
+
+        // 访达扩展和主程序共用的消息格式、路径规则（扩展里不链接 ToolboxCore）
+        .target(name: "FinderMenuShared"),
+        // 访达扩展（打包成 xToolsFinder.appex）：入口是系统的 _NSExtensionMain，不是 main
+        .executableTarget(name: "FinderExtension", dependencies: ["FinderMenuShared"],
+                          linkerSettings: [.linkedFramework("FinderSync"),
+                                           .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
 
         // 检查更新：从 GitHub Releases 下载新版本、校验签名、替换安装（不依赖界面）
         .target(name: "AppUpdater"),
 
         // 应用入口：组装模块、菜单栏
-        .executableTarget(name: "App", dependencies: ["ToolboxCore", "AppUpdater", "FeatureScreenshot", "FeaturePin", "FeatureOCR", "FeatureRecord", "FeatureClipboard", "FeatureWindow"]),
+        .executableTarget(name: "App", dependencies: ["ToolboxCore", "AppUpdater", "FeatureScreenshot", "FeaturePin", "FeatureOCR", "FeatureRecord", "FeatureClipboard", "FeatureWindow", "FeatureFinderMenu"]),
 
         .testTarget(name: "ToolboxCoreTests", dependencies: ["ToolboxCore"]),
         .testTarget(name: "FeatureScreenshotTests", dependencies: ["FeatureScreenshot"]),
@@ -36,6 +45,7 @@ let package = Package(
         .testTarget(name: "FeatureRecordTests", dependencies: ["FeatureRecord"]),
         .testTarget(name: "FeatureClipboardTests", dependencies: ["FeatureClipboard"]),
         .testTarget(name: "FeatureWindowTests", dependencies: ["FeatureWindow"]),
+        .testTarget(name: "FinderMenuTests", dependencies: ["FeatureFinderMenu", "FinderMenuShared"]),
         .testTarget(name: "AppUpdaterTests", dependencies: ["AppUpdater"]),
     ],
     swiftLanguageModes: [.v5]

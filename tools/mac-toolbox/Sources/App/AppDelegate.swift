@@ -1,5 +1,6 @@
 import AppKit
 import FeatureClipboard
+import FeatureFinderMenu
 import FeatureOCR
 import FeaturePin
 import FeatureRecord
@@ -23,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         OCRModule(),
         ClipboardModule(),
         WindowModule(),
+        FinderMenuModule(),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
