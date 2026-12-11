@@ -17,6 +17,15 @@ struct CaptureOutput {
 /// 原来前台的窗口外观（标题栏、阴影）不会变，按下截图时画面不闪不抖
 final class OverlayWindow: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    /// 窗口不是 key 时，系统把第一下点击只用来激活窗口、不交给控件，工具栏会“点了没反应”
+    /// （比如在另一块屏幕上框选后点工具栏）；按下鼠标时先变成 key，这一下点击照常交给工具栏
+    override func sendEvent(_ event: NSEvent) {
+        if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type), !isKeyWindow {
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
 }
 
 /// 一次截图的完整过程：每块屏幕一个遮罩窗口，结束时统一关闭
@@ -65,6 +74,8 @@ final class CaptureSession {
             // 面板默认在应用失去前台时隐藏、只在需要时才成为 key，遮罩都不要
             window.hidesOnDeactivate = false
             window.becomesKeyOnlyIfNeeded = false
+            // 面板默认出现、消失都有缩放动画，冻结画面会跟着缩放、看起来像窗口在抖，关掉
+            window.animationBehavior = .none
             // 关掉面板默认的出现 / 消失动画，冻结画面要一下子盖上，不能有缩放、淡入
             window.animationBehavior = .none
             // 比菜单栏、Dock 高，但比弹出菜单低，工具栏里的下拉框菜单才不会被遮住
@@ -136,6 +147,7 @@ final class CaptureSession {
 
     func finish(_ result: Result) {
         // 兜底监听和截图界面可能同时触发，只结束一次
+        NSLog("[diag] finish called \(result) windows=\(windows.count)")
         guard !windows.isEmpty else { return }
         keyMonitors.forEach(NSEvent.removeMonitor)
         keyMonitors.removeAll()
@@ -151,6 +163,7 @@ final class CaptureSession {
         case .cancel, .copyColor:
             break
         }
+        NSLog("[diag] finish \(result) output=\(output != nil) activeView=\(activeView != nil) selection=\(String(describing: view?.selection))")
         for window in windows { window.orderOut(nil) }
         windows.removeAll()
         views.removeAll()

@@ -130,7 +130,9 @@ final class SelectionView: NSView {
             hoverWindow = windowRects.first { $0.contains(point) }
         }
         updateCursor(at: point)
-        needsDisplay = true
+        // 选区定下后鼠标移动不改变画面（放大镜、十字线、窗口高亮都只在框选前出现），
+        // 不再每动一下就重画整屏遮罩，否则在工具栏上移动、点击会卡
+        if selection == nil { needsDisplay = true }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -209,16 +211,28 @@ final class SelectionView: NSView {
             confirmBar.isHidden = false
             return
         }
+        // 先定主工具栏的位置（按带样式栏的总高度预留空间），选工具后多出的样式栏往远离选区的方向长，
+        // 主工具栏不会因为选了工具而跳走，连续点同一个位置不会点空
+        let mainHeight = AnnotationToolbar.mainSize.height
+        let fullHeight = mainHeight + AnnotationToolbar.arrowHeight + AnnotationToolbar.styleSize.height
+        var mainY = selection.minY - mainHeight - 6
+        var styleBelow = true
+        if mainY - (fullHeight - mainHeight) < bounds.minY + 4 {
+            // 选区下方放不下：放上方，再放不下放选区内底部，样式栏都在主工具栏上面
+            styleBelow = false
+            mainY = selection.maxY + 6
+            if mainY + fullHeight > bounds.maxY - 4 { mainY = selection.minY + 6 }
+        }
         let size = toolbar.preferredSize
-        var origin = CGPoint(x: selection.maxX - size.width, y: selection.minY - size.height - 6)
-        if origin.y < bounds.minY + 4 { origin.y = selection.maxY + 6 }
-        if origin.y + size.height > bounds.maxY - 4 { origin.y = selection.minY + 6 }
+        var origin = CGPoint(x: selection.maxX - size.width, y: styleBelow ? mainY - (size.height - mainHeight) : mainY)
         origin.x = min(max(origin.x, bounds.minX + 4), bounds.maxX - size.width - 4)
+        toolbar.styleBelow = styleBelow
         toolbar.frame = CGRect(origin: origin, size: size)
         toolbar.isHidden = false
     }
 
     private func handleToolbar(_ action: ToolbarAction) {
+        NSLog("[diag] handleToolbar \(action) session=\(session != nil)")
         switch action {
         case .selectTool(let tool): select(tool)
         case .styleChanged(let style): canvas?.style = style

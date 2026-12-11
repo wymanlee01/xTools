@@ -130,6 +130,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     }
 
     private func handle(_ result: CaptureSession.Result, output: CaptureOutput?) {
+        NSLog("[diag] handle \(result) output=\(output != nil) settings=\(settings != nil) region=\(regionCompletion != nil)")
         session = nil
         // 只框选模式：把选区交回调用方（取消时回调 nil）
         if let completion = regionCompletion {
@@ -181,6 +182,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     }
 
     private func copy(_ image: CGImage) {
+        NSLog("[diag] copy image=\(image.width)x\(image.height) context=\(context != nil)")
         context?.pasteboard.write(image: image, source: id)
     }
 

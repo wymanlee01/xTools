@@ -7,13 +7,16 @@ enum ToolbarAction {
     case undo, save, cancel, copy, pin, ocr
 }
 
-/// 截图工具栏，尺寸、按钮顺序、样式栏布局都按 iShot 的界面1:1 复刻：
-/// - 主工具栏 526×40：16 个 20×20 按钮，左边距 12、间距 12（图标资源也是 20×20 点）
+/// 截图工具栏，按钮顺序、样式栏布局参照 iShot 的界面：
+/// - 主工具栏 592×48：16 个 36×48 的按钮格子首尾相连铺满整条栏，左右边距 8，点哪都能命中按钮
 /// - 样式栏 290×45：大小 / 不透明度滑块、5 个预设色 + 自定义色、各工具专属选项
 /// - 悬浮提示框：工具名 + 可修改的快捷键，显示在工具栏上方，6 秒后自动隐藏
 /// 图标用系统 SF Symbols，不使用 iShot 的图片资源
 final class AnnotationToolbar: NSView {
-    static let mainSize = CGSize(width: 526, height: 40)
+    /// 按钮格子大小和左右边距
+    static let cellSize = CGSize(width: 36, height: 48)
+    static let barPadding: CGFloat = 8
+    static let mainSize = CGSize(width: barPadding * 2 + cellSize.width * 16, height: cellSize.height)
     static let styleSize = CGSize(width: 290, height: 45)
     /// 样式栏上方指向当前工具的小三角高度
     static let arrowHeight: CGFloat = 7
@@ -67,6 +70,16 @@ final class AnnotationToolbar: NSView {
         didSet { if isHidden { hideTip() } }
     }
 
+    /// 工具栏挪了位置（比如选工具后多出样式栏），提示框还留在原地会盖住按钮、吞掉点击，先收起
+    override var frame: NSRect {
+        didSet { if frame != oldValue { hideTip() } }
+    }
+
+    /// 样式栏在主工具栏下方（默认）还是上方；工具栏放在选区上方时样式栏也往上长
+    var styleBelow = true {
+        didSet { if styleBelow != oldValue { needsLayout = true } }
+    }
+
     func select(tool: AnnotationTool) {
         activeTool = tool
         for (t, button) in toolButtons { button.isOn = t == tool }
@@ -87,13 +100,16 @@ final class AnnotationToolbar: NSView {
 
     override func layout() {
         super.layout()
-        // 主工具栏在最上面（视图坐标原点在左下）
-        mainBar.frame = CGRect(origin: CGPoint(x: 0, y: bounds.height - Self.mainSize.height), size: Self.mainSize)
+        // 样式栏在下方时主工具栏在最上面，否则在最下面（视图坐标原点在左下）
+        let mainY = styleBelow ? bounds.height - Self.mainSize.height : 0
+        mainBar.frame = CGRect(origin: CGPoint(x: 0, y: mainY), size: Self.mainSize)
         guard let tool = activeTool, let button = toolButtons[tool] else { return }
-        // 样式栏放在主工具栏下方，小三角对准当前工具按钮
+        // 样式栏贴着主工具栏，小三角对准当前工具按钮
         let buttonCenter = mainBar.frame.minX + button.frame.midX
         let x = min(max(buttonCenter - 30, 0), Self.mainSize.width - Self.styleSize.width)
-        styleBar.frame = CGRect(x: x, y: 0, width: Self.styleSize.width, height: Self.styleSize.height + Self.arrowHeight)
+        styleBar.frame = CGRect(x: x, y: styleBelow ? 0 : Self.mainSize.height,
+                                width: Self.styleSize.width, height: Self.styleSize.height + Self.arrowHeight)
+        styleBar.arrowOnTop = styleBelow
         styleBar.arrowX = buttonCenter - x
     }
 
@@ -130,15 +146,20 @@ final class AnnotationToolbar: NSView {
             ("checkmark", shortcut("拷贝截图到剪切板", .copy, width: 130), nil, .copy, true),
         ]
         for (index, item) in items.enumerated() {
-            let button = IconButton(symbol: item.symbol, label: item.tip.title)
-            // 原版界面里按钮在内容区 (12 + 32i, 9)，内容区相对边框偏移 1
-            button.frame = CGRect(x: 13 + CGFloat(index) * 32, y: 10, width: 20, height: 20)
+            let button = IconButton(symbol: item.symbol, label: item.tip.title, fitSize: 20)
+            // 按钮格子之间不留缝，整条栏都是可点区域
+            button.frame = CGRect(x: Self.barPadding + CGFloat(index) * Self.cellSize.width, y: 0,
+                                  width: Self.cellSize.width, height: Self.cellSize.height)
             button.isEnabled = item.enabled
-            if let tool = item.tool {
-                toolButtons[tool] = button
-                button.onClick = { [weak self] in self?.onAction?(.selectTool(tool)) }
-            } else if let action = item.action {
-                button.onClick = { [weak self] in self?.onAction?(action) }
+            let action: ToolbarAction? = item.tool.map { .selectTool($0) } ?? item.action
+            if let tool = item.tool { toolButtons[tool] = button }
+            if let action {
+                // 点了按钮就收起提示框（包括还没弹出来的），免得它挡住后面的点击
+                button.onClick = { [weak self] in
+                    self?.tipShowTimer?.invalidate()
+                    self?.hideTip()
+                    self?.onAction?(action)
+                }
             }
             if case .undo? = item.action { undoButton = button }
             let tip = item.tip
@@ -311,6 +332,14 @@ private final class StyleBar: NSView {
     var onChange: ((AnnotationStyle) -> Void)?
     /// 小三角的中心 x（相对样式栏）
     var arrowX: CGFloat = 40 { didSet { needsDisplay = true } }
+    /// 小三角在上（样式栏在主工具栏下方）还是在下（样式栏在主工具栏上方）
+    var arrowOnTop = true {
+        didSet {
+            content.frame.origin.y = arrowOnTop ? 1 : AnnotationToolbar.arrowHeight + 1
+            needsDisplay = true
+        }
+    }
+    private let content = NSView(frame: CGRect(x: 1, y: 1, width: 288, height: 43))
 
     private var style = AnnotationStyle()
     private var tool: AnnotationTool = .rectangle
@@ -348,7 +377,6 @@ private final class StyleBar: NSView {
 
     init() {
         super.init(frame: CGRect(origin: .zero, size: AnnotationToolbar.styleSize))
-        let content = NSView(frame: CGRect(x: 1, y: 1, width: 288, height: 43))
         addSubview(content)
 
         content.addSubview(Self.makeLabel("大小", frame: CGRect(x: 0, y: 26, width: 40, height: 10), alignment: .center))
@@ -527,12 +555,15 @@ private final class StyleBar: NSView {
     // MARK: - 绘制：深色底、边框、两条分隔线、指向工具的小三角
 
     override func draw(_ dirtyRect: NSRect) {
-        let body = CGRect(x: 0.5, y: 0.5, width: bounds.width - 1, height: AnnotationToolbar.styleSize.height - 1)
+        // 小三角在下时，底板整体上移一个三角的高度
+        let offsetY = arrowOnTop ? 0 : AnnotationToolbar.arrowHeight
+        let body = CGRect(x: 0.5, y: offsetY + 0.5, width: bounds.width - 1, height: AnnotationToolbar.styleSize.height - 1)
         let arrow = NSBezierPath()
-        let tipY = bounds.height - 0.5
-        arrow.move(to: CGPoint(x: arrowX - 7, y: body.maxY))
+        let baseY = arrowOnTop ? body.maxY : body.minY
+        let tipY = arrowOnTop ? bounds.height - 0.5 : 0.5
+        arrow.move(to: CGPoint(x: arrowX - 7, y: baseY))
         arrow.line(to: CGPoint(x: arrowX, y: tipY))
-        arrow.line(to: CGPoint(x: arrowX + 7, y: body.maxY))
+        arrow.line(to: CGPoint(x: arrowX + 7, y: baseY))
         arrow.close()
         let path = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6)
         path.append(arrow)
@@ -543,7 +574,7 @@ private final class StyleBar: NSView {
 
         // 分隔线：原版界面里是 (101, 3, 5, 34) 和 (176, 3, 5, 34) 的竖线
         NSColor.white.withAlphaComponent(0.15).setFill()
-        for x in [104.0, 179.0] { CGRect(x: x, y: 4, width: 1, height: 34).fill() }
+        for x in [104.0, 179.0] { CGRect(x: x, y: offsetY + 4, width: 1, height: 34).fill() }
     }
 
     // MARK: - 控件工厂
@@ -599,7 +630,7 @@ private final class BarView: NSView {
 }
 
 /// 只有图标的按钮：常态浅灰，选中蓝色，不可用时半透明
-/// 图标等比放大到 19×19，撑满 20×20 的按钮（iShot 的图标资源就是画满 20×20 的）
+/// 图标等比缩放到 fitSize 见方并居中，按钮本身可以比图标大（扩大点击范围）
 private final class IconButton: NSView {
     var onClick: (() -> Void)?
     /// 鼠标进入 / 离开，用来显示悬浮提示框
@@ -634,12 +665,18 @@ private final class IconButton: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
+        NSLog("[diag] IconButton mouseUp label=\(accessibilityLabel() ?? "") enabled=\(isEnabled) inside=\(bounds.contains(convert(event.locationInWindow, from: nil))) hasClick=\(onClick != nil)")
         guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         onClick?()
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let image else { return }
+        // 悬停时画一块圆角底色，让可点范围一眼看得出来
+        if hovering && isEnabled {
+            NSColor.white.withAlphaComponent(0.12).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 6), xRadius: 6, yRadius: 6).fill()
+        }
         let tint: NSColor = !isEnabled ? .white.withAlphaComponent(0.25)
             : isOn ? .systemBlue : hovering ? .white : NSColor(white: 0.84, alpha: 1)
         // 等比缩放到 fitSize 见方以内并居中
