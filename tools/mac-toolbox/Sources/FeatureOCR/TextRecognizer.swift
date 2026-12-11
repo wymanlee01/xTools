@@ -1,10 +1,29 @@
+import Foundation
 import CoreImage
 import Vision
 
 /// 文字识别，参数照 iShot（NSImage ocrFromImage: / analysisQRCode:）：
 /// 先识别二维码，有就直接返回；否则用 Vision 精确识别，最小文字高度 0.001，
 /// 语言：简体中文、繁体中文、英、法、意、德、西、葡，不做语言纠正
+/// Vision 支持主动取消；同时保护取消早于请求建立的情况。
+public final class RecognitionCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var request: VNRecognizeTextRequest?
+    public init() {}
+    public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    public func cancel() {
+        lock.lock(); cancelled = true; let current = request; lock.unlock()
+        current?.cancel()
+    }
+    func attach(_ request: VNRecognizeTextRequest) {
+        lock.lock(); self.request = request; let shouldCancel = cancelled; lock.unlock()
+        if shouldCancel { request.cancel() }
+    }
+}
+
 public enum TextRecognizer {
+    private static let qrContext = CIContext(options: [.cacheIntermediates: false])
     public static let languages = ["zh-Hans", "zh-Hant", "en-US", "fr-FR", "it-IT", "de-DE", "es-ES", "pt-BR"]
 
     /// 识别结果：二维码内容，或按行排列的文字
@@ -20,20 +39,24 @@ public enum TextRecognizer {
         }
     }
 
-    public static func recognize(_ image: CGImage) -> Result {
+    public static func recognize(_ image: CGImage, cancellation: RecognitionCancellation? = nil) -> Result {
+        guard cancellation?.isCancelled != true else { return .lines([]) }
         let codes = qrCodes(in: image)
         if !codes.isEmpty { return .qrCodes(codes) }
-        return .lines(textLines(in: image))
+        guard cancellation?.isCancelled != true else { return .lines([]) }
+        return .lines(textLines(in: image, cancellation: cancellation))
     }
 
     static func qrCodes(in image: CGImage) -> [String] {
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: qrContext, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
         return detector?.features(in: CIImage(cgImage: image))
             .compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
     }
 
-    static func textLines(in image: CGImage) -> [String] {
+    static func textLines(in image: CGImage, cancellation: RecognitionCancellation? = nil) -> [String] {
         let request = VNRecognizeTextRequest()
+        cancellation?.attach(request)
+        guard cancellation?.isCancelled != true else { return [] }
         request.recognitionLevel = .accurate
         request.minimumTextHeight = 0.001
         request.recognitionLanguages = languages

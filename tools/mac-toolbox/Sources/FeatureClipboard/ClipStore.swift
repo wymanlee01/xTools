@@ -5,9 +5,13 @@ import Foundation
 public final class ClipStore {
     public private(set) var items: [ClipItem] = []
     private let directory: URL
+    private let writes = DispatchQueue(label: "xTools.clipboard.storage", qos: .utility)
+    private let asynchronousWrites: Bool
+    public var onWriteError: ((Error) -> Void)?
 
-    public init(directory: URL) {
+    public init(directory: URL, asynchronousWrites: Bool = false) {
         self.directory = directory
+        self.asynchronousWrites = asynchronousWrites
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: rtfDirectory, withIntermediateDirectories: true)
         load()
@@ -17,6 +21,12 @@ public final class ClipStore {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("xTools/clipboard", isDirectory: true)
     }
+
+    struct Directories: Sendable {
+        let images: URL
+        let rtf: URL
+    }
+    var directories: Directories { Directories(images: imagesDirectory, rtf: rtfDirectory) }
 
     var imagesDirectory: URL { directory.appendingPathComponent("images", isDirectory: true) }
     var rtfDirectory: URL { directory.appendingPathComponent("rtf", isDirectory: true) }
@@ -38,13 +48,14 @@ public final class ClipStore {
         if let index = items.firstIndex(where: { $0.fingerprint == item.fingerprint }) {
             let old = items.remove(at: index)
             item.pinned = old.pinned
-            // 新记录的附件和旧记录相同，删掉新写的重复文件，沿用旧的
-            if item.imageFile != old.imageFile { removeFiles(of: item) }
-            item.imageFile = old.imageFile
-            item.rtfFile = old.rtfFile
+            // 内容指纹只包含纯文字；格式可能已改变，必须保留本次复制的附件。
+            var obsolete = old
+            if old.imageFile == item.imageFile { obsolete.imageFile = nil }
+            if old.rtfFile == item.rtfFile { obsolete.rtfFile = nil }
+            removeFiles(of: obsolete)
         }
         items.insert(item, at: 0)
-        trim(limit: limit, keepDays: keepDays)
+        trim(limit: limit, keepDays: keepDays, persist: false)
         save()
     }
 
@@ -77,7 +88,7 @@ public final class ClipStore {
     }
 
     /// 按数量、天数清理；收藏的不清理
-    public func trim(limit: Int, keepDays: Int?) {
+    public func trim(limit: Int, keepDays: Int?, persist: Bool = true) {
         var kept: [ClipItem] = []
         var unpinnedCount = 0
         let cutoff = keepDays.map { Date().addingTimeInterval(-Double($0) * 86_400) }
@@ -90,7 +101,10 @@ public final class ClipStore {
                 removeFiles(of: item)
             }
         }
-        items = kept
+        if items != kept {
+            items = kept
+            if persist { save() }
+        }
     }
 
     /// 按分类和搜索词筛选
@@ -108,19 +122,36 @@ public final class ClipStore {
     }
 
     public func save() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(items) else { return }
-        try? data.write(to: indexURL, options: .atomic)
+        let snapshot = items
+        let url = indexURL
+        performWrite {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(snapshot).write(to: url, options: .atomic)
+        }
+    }
+
+    /// 退出前等待已经提交的索引与附件清理完成。
+    public func flush() { writes.sync {} }
+
+    private func performWrite(_ operation: @escaping () throws -> Void) {
+        let onError = onWriteError
+        let work = {
+            do { try operation() }
+            catch { DispatchQueue.main.async { onError?(error) } }
+        }
+        if asynchronousWrites { writes.async(execute: work) } else { work() }
     }
 
     private func removeFiles(of item: ClipItem) {
         // 其他记录还在用的附件不删
         if let file = item.imageFile, !items.contains(where: { $0.imageFile == file && $0.id != item.id }) {
-            try? FileManager.default.removeItem(at: imagesDirectory.appendingPathComponent(file))
+            let url = imagesDirectory.appendingPathComponent(file)
+            performWrite { if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) } }
         }
         if let file = item.rtfFile, !items.contains(where: { $0.rtfFile == file && $0.id != item.id }) {
-            try? FileManager.default.removeItem(at: rtfDirectory.appendingPathComponent(file))
+            let url = rtfDirectory.appendingPathComponent(file)
+            performWrite { if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) } }
         }
     }
 }

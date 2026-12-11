@@ -42,6 +42,15 @@ struct ScreenshotSettingsTests {
         #expect(image.width == 40 + 72 && image.height == 20 + 72)
     }
 
+    @Test func 后台效果使用拷贝时的设置快照() {
+        let settings = makeSettings()
+        let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: 2)
+        settings.store.set(false, for: "addShadow")
+        settings.store.set(false, for: "addCorner")
+        let image = ScreenshotOutput.applyEffects(to: makeWhite(), effects: effects)
+        #expect(image.width == 40 + 72 && image.height == 20 + 72)
+    }
+
     @Test func 关掉阴影和圆角时原样输出() {
         let settings = makeSettings()
         settings.store.set(false, for: "addShadow")

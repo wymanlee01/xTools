@@ -31,6 +31,18 @@ public enum ArrowGeometry {
     }
 }
 
+/// 导出只持有值快照，不捕获 NSView 或界面正在使用的渲染器缓存。
+struct AnnotationRenderSnapshot: Sendable {
+    let baseImage: CGImage
+    let canvasSize: CGSize
+    let items: [Annotation]
+
+    func render() -> CGImage? {
+        if items.isEmpty { return baseImage }
+        return AnnotationRenderer(baseImage: baseImage, canvasSize: canvasSize).render(items)
+    }
+}
+
 /// 把标注画进 CGContext；屏幕显示和导出图片共用，保证所见即所得
 /// 坐标是选区内的点坐标（原点左下），导出时由调用方先按像素倍率缩放
 final class AnnotationRenderer {

@@ -631,7 +631,7 @@ private final class BarView: NSView {
 
 /// 只有图标的按钮：常态浅灰，选中蓝色，不可用时半透明
 /// 图标等比缩放到 fitSize 见方并居中，按钮本身可以比图标大（扩大点击范围）
-private final class IconButton: NSView {
+final class IconButton: NSView {
     var onClick: (() -> Void)?
     /// 鼠标进入 / 离开，用来显示悬浮提示框
     var onHover: ((Bool) -> Void)?
@@ -639,6 +639,7 @@ private final class IconButton: NSView {
     var isEnabled = true { didSet { needsDisplay = true } }
     private let image: NSImage?
     private let fitSize: CGFloat
+    private var pressed = false
     private var hovering = false { didSet { needsDisplay = true } }
     private var hoverArea: NSTrackingArea?
 
@@ -647,6 +648,8 @@ private final class IconButton: NSView {
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?.withSymbolConfiguration(config)
         self.fitSize = fitSize
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         setAccessibilityLabel(label)
     }
 
@@ -660,13 +663,32 @@ private final class IconButton: NSView {
         hoverArea = area
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled, let onClick else { return false }
+        onClick()
+        return true
+    }
+
     override func mouseEntered(with event: NSEvent) { hovering = true; onHover?(true) }
     override func mouseExited(with event: NSEvent) { hovering = false; onHover?(false) }
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        pressed = true
+        onHover?(false)
+    }
+
+    /// 触控板点击时的轻微移动也会产生拖动；必须在按钮内消费，
+    /// 否则 NSResponder 会把它转发给 SelectionView，导致工具栏被当成框选拖动而隐藏。
+    override func mouseDragged(with event: NSEvent) {
+        hovering = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
 
     override func mouseUp(with event: NSEvent) {
-        NSLog("[diag] IconButton mouseUp label=\(accessibilityLabel() ?? "") enabled=\(isEnabled) inside=\(bounds.contains(convert(event.locationInWindow, from: nil))) hasClick=\(onClick != nil)")
-        guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        let wasPressed = pressed
+        pressed = false
+        guard wasPressed, isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         onClick?()
     }
 

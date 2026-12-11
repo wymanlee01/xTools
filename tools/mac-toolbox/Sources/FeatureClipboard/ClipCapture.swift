@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import ToolboxCore
 
 /// 剪贴板 ↔ 历史记录的转换
@@ -24,74 +26,149 @@ public enum ClipCapture {
     /// 图片、富文本写进 store 的目录
     public static func read(_ board: NSPasteboard, store: ClipStore, options: Options,
                             source: NSRunningApplication?) -> ClipItem? {
+        guard let snapshot = snapshot(board, options: options, source: source) else { return nil }
+        return materialize(snapshot, directories: store.directories)
+    }
+
+    /// 只在主线程读取剪贴板；后台处理不持有 NSPasteboard / NSRunningApplication。
+    struct Snapshot: Sendable {
+        var kind: ClipItem.Kind
+        var text: String = ""
+        var paths: [String] = []
+        var png: Data?
+        var tiff: Data?
+        var rtf: Data?
+        var origin: String?
+        var sourceID: String?
+        var sourceName: String?
+        var date = Date()
+    }
+
+    static func snapshot(_ board: NSPasteboard, options: Options, source: NSRunningApplication?) -> Snapshot? {
+        let revision = board.changeCount
         let types = board.types ?? []
-        if types.contains(where: skippedTypes.contains) { return nil }
-        let origin = board.string(forType: PasteboardService.sourceType)
-        func make(_ kind: ClipItem.Kind, text: String = "", data: Data) -> ClipItem {
-            ClipItem(kind: kind, text: text, sourceBundleID: source?.bundleIdentifier, sourceName: source?.localizedName,
-                     origin: origin, fingerprint: ClipItem.fingerprint(kind: kind, data: data))
-        }
-
-        // 1. 文件（Finder 里复制的文件）
-        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty {
+        guard !types.contains(where: skippedTypes.contains) else { return nil }
+        var value = Snapshot(kind: .text, origin: board.string(forType: PasteboardService.sourceType),
+                             sourceID: source?.bundleIdentifier, sourceName: source?.localizedName)
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             guard options.recordFiles else { return nil }
-            let paths = urls.map(\.path)
-            var item = make(.files, text: paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "\n"),
-                            data: Data(paths.joined(separator: "\n").utf8))
-            item.filePaths = paths
-            return item
+            value.kind = .files
+            value.paths = urls.map(\.path)
+            value.text = value.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "\n")
+        } else if (types.contains(.png) || types.contains(.tiff)), board.string(forType: .string) == nil {
+            guard options.recordImages else { return nil }
+            value.kind = .image
+            value.png = board.data(forType: .png)
+            // PNG 通常已包含所有数据；只有无效时才需要 TIFF 兜底。
+            let pngSource = value.png.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+            if pngSource == nil || CGImageSourceGetType(pngSource!) as String? != UTType.png.identifier ||
+                CGImageSourceCopyPropertiesAtIndex(pngSource!, 0, nil) == nil {
+                value.tiff = board.data(forType: .tiff)
+            }
+        } else {
+            guard let text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            value.text = text
+            value.rtf = board.data(forType: .rtf)
         }
+        return board.changeCount == revision ? value : nil
+    }
 
-        // 2. 图片（截图、浏览器里复制的图片）
-        if types.contains(.png) || types.contains(.tiff), board.string(forType: .string) == nil {
-            guard options.recordImages,
-                  let image = NSImage(pasteboard: board),
-                  let tiff = image.tiffRepresentation,
-                  let rep = NSBitmapImageRep(data: tiff),
-                  let png = rep.representation(using: .png, properties: [:]) else { return nil }
-            var item = make(.image, data: png)
+    /// 图片编码、指纹及附件写入均可在后台串行队列执行。
+    static func materialize(_ value: Snapshot, directories: ClipStore.Directories) -> ClipItem? {
+        var item = ClipItem(kind: value.kind, text: value.text, filePaths: value.paths,
+                            sourceBundleID: value.sourceID, sourceName: value.sourceName, origin: value.origin,
+                            date: value.date, fingerprint: "")
+        switch value.kind {
+        case .files:
+            item.fingerprint = ClipItem.fingerprint(kind: .files, data: Data(value.paths.joined(separator: "\n").utf8))
+        case .text:
+            item.fingerprint = ClipItem.fingerprint(kind: .text, data: Data(value.text.utf8))
+            if let data = value.rtf {
+                let file = "\(item.id.uuidString).rtf"
+                guard (try? data.write(to: directories.rtf.appendingPathComponent(file), options: .atomic)) != nil else { return nil }
+                item.rtfFile = file
+            }
+        case .image:
+            let png: Data
+            let source: CGImageSource
+            if let data = value.png, let input = CGImageSourceCreateWithData(data as CFData, nil),
+               CGImageSourceGetType(input) as String? == UTType.png.identifier,
+               CGImageSourceCopyPropertiesAtIndex(input, 0, nil) != nil {
+                png = data
+                source = input
+            } else {
+                guard let data = value.tiff, let input = CGImageSourceCreateWithData(data as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(input, 0, nil) else { return nil }
+                let properties = CGImageSourceCopyPropertiesAtIndex(input, 0, nil)
+                let encoded = NSMutableData()
+                guard let output = CGImageDestinationCreateWithData(encoded, UTType.png.identifier as CFString, 1, nil) else { return nil }
+                CGImageDestinationAddImage(output, image, properties)
+                guard CGImageDestinationFinalize(output), let input = CGImageSourceCreateWithData(encoded, nil) else { return nil }
+                png = encoded as Data
+                source = input
+            }
+            guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = props[kCGImagePropertyPixelWidth] as? Int, width > 0,
+                  let height = props[kCGImagePropertyPixelHeight] as? Int, height > 0 else { return nil }
+            item.fingerprint = ClipItem.fingerprint(kind: .image, data: png)
             let file = "\(item.id.uuidString).png"
-            guard (try? png.write(to: store.imagesDirectory.appendingPathComponent(file))) != nil else { return nil }
+            guard (try? png.write(to: directories.images.appendingPathComponent(file), options: .atomic)) != nil else { return nil }
             item.imageFile = file
-            item.imageWidth = rep.pixelsWide
-            item.imageHeight = rep.pixelsHigh
-            return item
-        }
-
-        // 3. 文字（保留富文本，粘贴时可选纯文本）
-        guard let text = board.string(forType: .string),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        var item = make(.text, text: text, data: Data(text.utf8))
-        if let rtf = board.data(forType: .rtf) {
-            let file = "\(item.id.uuidString).rtf"
-            if (try? rtf.write(to: store.rtfDirectory.appendingPathComponent(file))) != nil { item.rtfFile = file }
+            item.imageWidth = width
+            item.imageHeight = height
         }
         return item
     }
 
-    /// 把记录还原成剪贴板内容；plainText 为 true 时文字只写纯文本
-    public static func pasteboardItems(for item: ClipItem, store: ClipStore, plainText: Bool) -> [NSPasteboardItem] {
+    static func discard(_ item: ClipItem, directories: ClipStore.Directories) {
+        if let name = item.imageFile { try? FileManager.default.removeItem(at: directories.images.appendingPathComponent(name)) }
+        if let name = item.rtfFile { try? FileManager.default.removeItem(at: directories.rtf.appendingPathComponent(name)) }
+    }
+
+    struct Payload: Sendable {
+        var representations: [String: Data]
+    }
+
+    /// 读取附件和生成 TIFF 可在后台完成；主线程只负责创建剪贴板条目。
+    static func prepare(_ item: ClipItem, directories: ClipStore.Directories, plainText: Bool) -> [Payload] {
         switch item.kind {
         case .text:
-            let pbItem = NSPasteboardItem()
-            pbItem.setString(item.text, forType: .string)
-            if !plainText, let url = store.rtfURL(for: item), let rtf = try? Data(contentsOf: url) {
-                pbItem.setData(rtf, forType: .rtf)
+            var data = [NSPasteboard.PasteboardType.string.rawValue: Data(item.text.utf8)]
+            if !plainText, let file = item.rtfFile,
+               let rtf = try? Data(contentsOf: directories.rtf.appendingPathComponent(file)) {
+                data[NSPasteboard.PasteboardType.rtf.rawValue] = rtf
             }
-            return [pbItem]
+            return [Payload(representations: data)]
         case .image:
-            guard let url = store.imageURL(for: item), let png = try? Data(contentsOf: url) else { return [] }
-            let pbItem = NSPasteboardItem()
-            pbItem.setData(png, forType: .png)
-            if let tiff = NSImage(data: png)?.tiffRepresentation { pbItem.setData(tiff, forType: .tiff) }
-            return [pbItem]
+            guard let file = item.imageFile,
+                  let png = try? Data(contentsOf: directories.images.appendingPathComponent(file)) else { return [] }
+            var data = [NSPasteboard.PasteboardType.png.rawValue: png]
+            if let source = CGImageSourceCreateWithData(png as CFData, nil),
+               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                let tiff = NSMutableData()
+                if let destination = CGImageDestinationCreateWithData(tiff, UTType.tiff.identifier as CFString, 1, nil) {
+                    CGImageDestinationAddImage(destination, image, CGImageSourceCopyPropertiesAtIndex(source, 0, nil))
+                    if CGImageDestinationFinalize(destination) { data[NSPasteboard.PasteboardType.tiff.rawValue] = tiff as Data }
+                }
+            }
+            return [Payload(representations: data)]
         case .files:
-            return item.filePaths.map { path in
-                let pbItem = NSPasteboardItem()
-                pbItem.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
-                return pbItem
+            return item.filePaths.map {
+                Payload(representations: [NSPasteboard.PasteboardType.fileURL.rawValue: Data(URL(fileURLWithPath: $0).absoluteString.utf8)])
             }
         }
+    }
+
+    static func pasteboardItems(_ payloads: [Payload]) -> [NSPasteboardItem] {
+        payloads.map { payload in
+            let item = NSPasteboardItem()
+            for (type, data) in payload.representations { item.setData(data, forType: .init(type)) }
+            return item
+        }
+    }
+
+    /// 兼容同步调用方；界面的粘贴链路使用后台 prepare。
+    public static func pasteboardItems(for item: ClipItem, store: ClipStore, plainText: Bool) -> [NSPasteboardItem] {
+        pasteboardItems(prepare(item, directories: store.directories, plainText: plainText))
     }
 }

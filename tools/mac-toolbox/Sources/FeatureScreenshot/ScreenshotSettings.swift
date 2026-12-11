@@ -80,14 +80,31 @@ struct ScreenshotSettings {
 
 /// 截图输出效果和导出
 enum ScreenshotOutput {
+    /// 在主线程读取设置，后台处理只使用这一份快照。
+    struct Effects {
+        let cornerRadius: CGFloat
+        let shadowSize: CGFloat
+        let shadowColor: CGColor
+
+        init(settings: ScreenshotSettings, pixelScale: CGFloat) {
+            cornerRadius = settings.addCorner ? CGFloat(settings.cornerSize) * pixelScale : 0
+            shadowSize = settings.addShadow ? CGFloat(settings.shadowSize) * pixelScale : 0
+            shadowColor = settings.shadowColor.cgColor
+        }
+    }
+
     /// 加圆角和阴影（同 iShot：先切圆角，再四周留出阴影大小的边、模糊 = 大小 × 1.1、不偏移）
     static func applyEffects(to image: CGImage, pixelScale: CGFloat, settings: ScreenshotSettings) -> CGImage {
+        applyEffects(to: image, effects: Effects(settings: settings, pixelScale: pixelScale))
+    }
+
+    static func applyEffects(to image: CGImage, effects: Effects) -> CGImage {
         var result = image
-        if settings.addCorner, let rounded = roundCorners(result, radius: CGFloat(settings.cornerSize) * pixelScale) {
+        if effects.cornerRadius > 0, let rounded = roundCorners(result, radius: effects.cornerRadius) {
             result = rounded
         }
-        if settings.addShadow, settings.shadowSize > 0,
-           let shadowed = addShadow(result, size: CGFloat(settings.shadowSize) * pixelScale, color: settings.shadowColor.cgColor) {
+        if effects.shadowSize > 0,
+           let shadowed = addShadow(result, size: effects.shadowSize, color: effects.shadowColor) {
             result = shadowed
         }
         return result

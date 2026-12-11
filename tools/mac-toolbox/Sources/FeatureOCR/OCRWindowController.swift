@@ -4,7 +4,13 @@ import ToolboxCore
 /// OCR 结果窗口，布局按 iShot 的界面：750×550、可调大小
 /// 上方“识别结果”文本框；左下五个开关；右下“拷贝 / 拷贝后退出 / 翻译”
 @MainActor
-final class OCRWindowController: NSWindowController {
+final class OCRWindowController: NSWindowController, NSWindowDelegate {
+    var onCancel: (() -> Void)?
+    var onClose: (() -> Void)?
+    private let status = NSTextField(labelWithString: "")
+    private let cancelButton = NSButton(title: "取消识别", target: nil, action: nil)
+    private var copyButtons: [NSButton] = []
+    private var loadingTimer: Timer?
     private let settings: OCRSettings
     private let pasteboard: PasteboardService
     /// 识别出的原文（连续识别时累加），显示时再按开关处理
@@ -26,6 +32,7 @@ final class OCRWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)
+        window.delegate = self
         buildLayout()
         window.level = settings.keepOnTop ? .floating : .normal
     }
@@ -34,16 +41,45 @@ final class OCRWindowController: NSWindowController {
 
     /// 开始识别：显示转圈
     func showLoading() {
+        loadingTimer?.invalidate()
+        let start = Date()
+        status.stringValue = "正在识别文字…"
+        cancelButton.isHidden = false
+        copyButtons.forEach { $0.isEnabled = false }
         spinner.startAnimation(nil)
+        loadingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard self?.loadingTimer != nil else { return }
+                self?.status.stringValue = "正在识别文字… \(Int(Date().timeIntervalSince(start))) 秒" }
+        }
         present()
     }
 
     /// 显示识别结果；“连续识别模式”下追加到原有内容后面
     func show(_ text: String) {
-        spinner.stopAnimation(nil)
+        finishLoading()
+        status.stringValue = text.isEmpty ? "没有识别到文字，请重新框选" : "识别完成"
         rawText = settings.continuous && !rawText.isEmpty ? rawText + "\n" + text : text
         refreshText()
         present()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        finishLoading()
+        onClose?()
+    }
+
+    func showStatus(_ message: String) {
+        finishLoading()
+        status.stringValue = message
+    }
+
+    private func finishLoading() {
+        spinner.stopAnimation(nil)
+        loadingTimer?.invalidate()
+        loadingTimer = nil
+        cancelButton.isHidden = true
+        copyButtons.forEach { $0.isEnabled = !textView.string.isEmpty }
     }
 
     private func present() {
@@ -57,6 +93,7 @@ final class OCRWindowController: NSWindowController {
         if joinBox.state == .on { text = TextRecognizer.joinLines(text) }
         if englishBox.state == .on { text = TextRecognizer.englishSymbols(text) }
         textView.string = text
+        copyButtons.forEach { $0.isEnabled = !text.isEmpty }
     }
 
     private func copyText() {
@@ -71,6 +108,17 @@ final class OCRWindowController: NSWindowController {
         title.font = .systemFont(ofSize: 15)
         title.frame = CGRect(x: 30, y: 485, width: 351, height: 22)
         title.autoresizingMask = [.minYMargin]
+        status.frame = CGRect(x: 155, y: 485, width: 400, height: 22)
+        status.font = .systemFont(ofSize: 12)
+        status.textColor = .secondaryLabelColor
+        status.autoresizingMask = [.width, .minYMargin]
+        root.addSubview(status)
+        cancelButton.frame = CGRect(x: 600, y: 482, width: 120, height: 28)
+        cancelButton.bezelStyle = .rounded
+        cancelButton.autoresizingMask = [.minXMargin, .minYMargin]
+        cancelButton.isHidden = true
+        bind(cancelButton) { [weak self] _ in self?.onCancel?() }
+        root.addSubview(cancelButton)
         root.addSubview(title)
 
         let scroll = NSScrollView(frame: CGRect(x: 30, y: 125, width: 690, height: 355))
@@ -127,6 +175,7 @@ final class OCRWindowController: NSWindowController {
             button.frame = CGRect(x: 586, y: y, width: 134, height: 32)
             button.autoresizingMask = [.minXMargin]
             button.isEnabled = enabled
+            if enabled { copyButtons.append(button) }
             bind(button) { _ in action() }
             root.addSubview(button)
         }

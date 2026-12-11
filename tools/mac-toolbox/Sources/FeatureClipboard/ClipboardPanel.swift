@@ -36,6 +36,7 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     /// 固定面板：点到别处也不收起
     private var keepOpen = false
     private var keyMonitor: Any?
+    private var searchUpdate: DispatchWorkItem?
     private lazy var preview = ClipPreviewPanel()
 
     init(store: ClipStore) {
@@ -63,6 +64,7 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     func show() {
         search.stringValue = ""
         reload()
+        select(0)
         let mouse = NSEvent.mouseLocation
         let visible = Self.screen(containing: mouse)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         var size = Self.defaultSize
@@ -107,6 +109,8 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     func hide() {
+        searchUpdate?.cancel()
+        searchUpdate = nil
         preview.orderOut(nil)
         stopKeyMonitor()
         orderOut(nil)
@@ -229,6 +233,14 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         countLabel.frame = CGRect(x: 40, y: 10, width: w - 80, height: 14)
         countLabel.autoresizingMask = [.width]
         root.addSubview(countLabel)
+        let hint = NSTextField(labelWithString: "↩ 粘贴 · ⇧↩ 纯文本 · 空格预览")
+        hint.font = .systemFont(ofSize: 10)
+        hint.textColor = .secondaryLabelColor
+        hint.frame = CGRect(x: 36, y: 10, width: w - 80, height: 14)
+        hint.autoresizingMask = [.width]
+        root.addSubview(hint)
+        countLabel.frame = CGRect(x: w - 51, y: 10, width: 43, height: 14)
+        countLabel.autoresizingMask = [.minXMargin]
     }
 
     /// 可拉伸的圆角遮罩：四个角固定，中间随面板大小拉伸
@@ -271,13 +283,21 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        reload()
+        searchUpdate?.cancel()
+        let update = DispatchWorkItem { [weak self] in
+            self?.searchUpdate = nil
+            self?.reload()
+        }
+        searchUpdate = update
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: update)
     }
 
     // MARK: - 键盘
 
     /// 搜索框里的方向键、回车、Esc
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        searchUpdate?.cancel()
+        reload()
         switch selector {
         case #selector(NSResponder.moveUp(_:)): select(max(0, table.selectedRow - 1))
         case #selector(NSResponder.moveDown(_:)): select(min(rows.count - 1, table.selectedRow + 1))
@@ -304,6 +324,7 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func handleShortcut(_ event: NSEvent) -> Bool {
+        if searchUpdate != nil { searchUpdate?.cancel(); searchUpdate = nil; reload() }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let char = event.charactersIgnoringModifiers ?? ""
         if flags == .command, let digit = Int(char), (1...9).contains(digit) {
@@ -439,11 +460,13 @@ final class ClipPreviewPanel: NSPanel {
     }
 
     func show(_ item: ClipItem, store: ClipStore, beside panel: NSWindow) {
+        imageView.identifier = nil
         let isImage = item.kind == .image
         scroll.isHidden = isImage
         imageView.isHidden = !isImage
         if isImage {
-            imageView.image = store.imageURL(for: item).flatMap { NSImage(contentsOf: $0) }
+            imageView.image = nil
+            if let url = store.imageURL(for: item) { ClipThumbnailLoader.shared.load(url, into: imageView, maxPixels: 1400) }
         } else if let url = store.rtfURL(for: item), let rich = NSAttributedString(rtf: (try? Data(contentsOf: url)) ?? Data(),
                                                                                    documentAttributes: nil) {
             textView.textStorage?.setAttributedString(rich)
@@ -454,7 +477,10 @@ final class ClipPreviewPanel: NSPanel {
         let screen = panel.screen?.visibleFrame ?? .zero
         var x = panel.frame.maxX + 8
         if x + frame.width > screen.maxX { x = panel.frame.minX - frame.width - 8 }
-        setFrame(CGRect(x: x, y: panel.frame.maxY - frame.height, width: frame.width, height: frame.height), display: true)
+        let width = min(frame.width, screen.width - 16), height = min(frame.height, screen.height - 16)
+        x = min(max(x, screen.minX + 8), screen.maxX - width - 8)
+        let y = min(max(panel.frame.maxY - height, screen.minY + 8), screen.maxY - height - 8)
+        setFrame(CGRect(x: x, y: y, width: width, height: height), display: true)
         orderFront(nil)
     }
 }

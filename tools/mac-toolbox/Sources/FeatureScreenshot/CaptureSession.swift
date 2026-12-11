@@ -10,6 +10,7 @@ struct CaptureOutput {
     let scale: CGFloat
     /// 选区所在的显示器（录屏要用）
     let displayID: CGDirectDisplayID
+    var copySnapshot: AnnotationRenderSnapshot? = nil
 }
 
 /// 遮罩窗口：盖住整块屏幕，能成为 key window 才收得到键盘事件
@@ -147,7 +148,6 @@ final class CaptureSession {
 
     func finish(_ result: Result) {
         // 兜底监听和截图界面可能同时触发，只结束一次
-        NSLog("[diag] finish called \(result) windows=\(windows.count)")
         guard !windows.isEmpty else { return }
         keyMonitors.forEach(NSEvent.removeMonitor)
         keyMonitors.removeAll()
@@ -155,7 +155,12 @@ final class CaptureSession {
         var output: CaptureOutput?
         let view = activeView ?? views.first { $0.selection != nil }
         switch result {
-        case .copy, .save, .pin, .saveAndCopy, .saveAndOpen, .ocr, .confirm:
+        case .copy:
+            if let view, let snapshot = view.copySnapshot() {
+                output = CaptureOutput(image: snapshot.baseImage, frame: view.selectionOnScreen, scale: view.pixelScale,
+                                       displayID: view.displayID, copySnapshot: snapshot)
+            }
+        case .save, .pin, .saveAndCopy, .saveAndOpen, .ocr, .confirm:
             if let view, let image = view.croppedImage() {
                 output = CaptureOutput(image: image, frame: view.selectionOnScreen, scale: view.pixelScale,
                                        displayID: view.displayID)
@@ -163,7 +168,6 @@ final class CaptureSession {
         case .cancel, .copyColor:
             break
         }
-        NSLog("[diag] finish \(result) output=\(output != nil) activeView=\(activeView != nil) selection=\(String(describing: view?.selection))")
         for window in windows { window.orderOut(nil) }
         windows.removeAll()
         views.removeAll()

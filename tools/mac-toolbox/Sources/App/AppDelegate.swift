@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   services: ServiceRegistry())
         self.context = context
         modules.forEach { $0.start(context: context) }
+        setupMainMenu()
         setupStatusItem()
         NotificationCenter.default.addObserver(self, selector: #selector(openSettings), name: .xToolsOpenSettings, object: nil)
         statusItem?.isVisible = !context.settings.bool(GeneralSettingsPage.hideMenuBarIconKey, default: false)
@@ -51,10 +52,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
 
+    /// 菜单栏应用仍需要标准响应链菜单，文本框才能使用 ⌘A / ⌘C / ⌘V 和 ⌘W。
+    private func setupMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "xTools")
+        appMenu.delegate = self
+        appMenu.autoenablesItems = false
+        appMenu.addItem(makeItem("偏好设置…", "gearshape", #selector(openSettings), key: ","))
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 xTools", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        main.addItem(editItem)
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        windowMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+        NSApp.mainMenu = main
+    }
+
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "wrench.and.screwdriver", accessibilityDescription: "xTools")
         let menu = NSMenu()
+        menu.autoenablesItems = false
         // 每次打开菜单时重建，快捷键改了也能显示最新的
         menu.delegate = self
         item.menu = menu
@@ -74,7 +110,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 交给 HotkeyCenter.watchKeys 执行；其他按键（⌘,、⌘Q）照常找对应的菜单项
     func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
                               action: UnsafeMutablePointer<Selector?>) -> Bool {
-        NSLog("[DBG] menuHasKeyEquivalent code=\(event.keyCode)")
         guard context?.hotkeys.isRegistered(event) != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard let item = menu.items.first(where: {
@@ -117,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 onCheckUpdates: { [weak self] in self?.updater?.checkNow() },
                 onCheckPermissions: { [weak self] in self?.checkPermissions() },
                 onResetAll: { [weak self] in self?.resetAllSettings() })
-            settingsWindow = SettingsWindowController(pages: modules.flatMap { $0.settingsPages() } + [general])
+            settingsWindow = SettingsWindowController(pages: [general] + modules.flatMap { $0.settingsPages() })
         }
         settingsWindow?.show()
     }

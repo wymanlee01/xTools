@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 
 /// 一条粘贴板历史
-public struct ClipItem: Codable, Identifiable, Equatable {
-    public enum Kind: String, Codable {
+public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case text, image, files
     }
 

@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
 /// 统一写剪贴板，并打上来源标记
 /// 以后粘贴板模块据此识别“来自截图”的内容，避免重复记录
@@ -15,13 +17,34 @@ public final class PasteboardService {
 
     /// 写入图片（PNG），source 一般传模块 id
     @discardableResult
-    public func write(image: CGImage, source: String) -> Bool {
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
+    public func write(image: CGImage, source: String, pixelScale: CGFloat = 1) -> Bool {
+        guard let png = Self.encodePNG(image, pixelScale: pixelScale) else { return false }
+        return write(png: png, source: source)
+    }
+
+    /// 图片编码可以在后台执行；剪贴板本身仍只在主线程访问。
+    nonisolated public static func encodePNG(_ image: CGImage, pixelScale: CGFloat = 1) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        // PNG 的物理尺寸用于还原显示大小：Retina 的 400 像素应显示为 200 点。
+        let scale = pixelScale.isFinite && pixelScale > 0 ? pixelScale : 1
+        let properties = [kCGImagePropertyDPIWidth: 72 * scale,
+                          kCGImagePropertyDPIHeight: 72 * scale] as CFDictionary
+        CGImageDestinationAddImage(destination, image, properties)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    public var changeCount: Int { pasteboard.changeCount }
+
+    /// 后台编码期间用户复制过别的内容时，放弃旧截图，避免覆盖新内容。
+    @discardableResult
+    public func write(png: Data, source: String, ifUnchangedSince revision: Int? = nil) -> Bool {
+        if let revision, pasteboard.changeCount != revision { return false }
+        let item = NSPasteboardItem()
+        item.setData(png, forType: .png)
+        item.setString(source, forType: Self.sourceType)
         pasteboard.clearContents()
-        pasteboard.setData(png, forType: .png)
-        pasteboard.setString(source, forType: Self.sourceType)
-        return true
+        return pasteboard.writeObjects([item])
     }
 
     /// 写入纯文本，如取色得到的 "#1E90FF"

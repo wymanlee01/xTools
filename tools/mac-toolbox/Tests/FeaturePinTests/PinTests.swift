@@ -151,6 +151,26 @@ struct PinGlowTests {
 
 @MainActor
 struct PinPasteboardTests {
+    @Test func Retina截图复制后贴图保持原始显示尺寸() throws {
+        let board = NSPasteboard(name: .init("xtools.tests.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let image = try #require(CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let service = PasteboardService(pasteboard: board)
+        for pixelScale: CGFloat in [1, 2] {
+            let png = try #require(PasteboardService.encodePNG(image, pixelScale: pixelScale))
+            #expect(service.write(png: png, source: "screenshot"))
+            let (pinned, scale) = try #require(PinManager.image(from: board))
+            #expect(abs(CGFloat(pinned.width) / scale - 400 / pixelScale) < 0.1)
+            #expect(abs(CGFloat(pinned.height) / scale - 200 / pixelScale) < 0.1)
+            // 贴图再复制，倍率仍保留，不会越贴越大。
+            #expect(service.write(image: pinned, source: "pin", pixelScale: scale))
+            let (repinned, nextScale) = try #require(PinManager.image(from: board))
+            #expect(abs(CGFloat(repinned.width) / nextScale - 400 / pixelScale) < 0.1)
+        }
+    }
+
     @Test func 剪贴板文字能转成贴图() throws {
         let board = NSPasteboard(name: NSPasteboard.Name("xtools.tests.\(UUID().uuidString)"))
         board.clearContents()

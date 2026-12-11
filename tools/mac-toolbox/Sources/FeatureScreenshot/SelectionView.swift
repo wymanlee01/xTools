@@ -92,6 +92,13 @@ final class SelectionView: NSView {
     /// 截图像素 / 点
     var pixelScale: CGFloat { frozen.scale }
 
+    /// 复制只快照标注，关闭遮罩之前不做全尺寸渲染。
+    func copySnapshot() -> AnnotationRenderSnapshot? {
+        if let canvas { return canvas.exportSnapshot() }
+        guard let image = baseImage(), let selection else { return nil }
+        return AnnotationRenderSnapshot(baseImage: image, canvasSize: selection.size, items: [])
+    }
+
     /// 选区对应的图片；有标注时返回合成后的图片
     func croppedImage() -> CGImage? {
         if let canvas { return canvas.renderedImage() }
@@ -157,6 +164,8 @@ final class SelectionView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        // 工具栏子控件可能转发拖动事件；只有选区自身开始的手势才能改变选区或隐藏工具栏。
+        guard isDragging else { return }
         let point = SelectionGeometry.clamp(convert(event.locationInWindow, from: nil), in: bounds)
         cursor = point
         if let handle = activeHandle {
@@ -232,7 +241,6 @@ final class SelectionView: NSView {
     }
 
     private func handleToolbar(_ action: ToolbarAction) {
-        NSLog("[diag] handleToolbar \(action) session=\(session != nil)")
         switch action {
         case .selectTool(let tool): select(tool)
         case .styleChanged(let style): canvas?.style = style

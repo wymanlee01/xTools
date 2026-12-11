@@ -1,6 +1,37 @@
 import Foundation
+import AppKit
 import Testing
 @testable import ToolboxCore
+
+@MainActor
+struct PasteboardImageTests {
+    @Test func 后台图片完成时不覆盖后来复制的内容() throws {
+        let board = NSPasteboard(name: .init("xtools.tests.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let service = PasteboardService(pasteboard: board)
+        let revision = service.changeCount
+        board.clearContents()
+        board.setString("新的内容", forType: .string)
+        #expect(!service.write(png: Data([1]), source: "screenshot", ifUnchangedSince: revision))
+        #expect(board.string(forType: .string) == "新的内容")
+    }
+
+    @Test func 后台编码的图片能带来源写入剪贴板() async throws {
+        let board = NSPasteboard(name: .init("xtools.tests.\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let service = PasteboardService(pasteboard: board)
+        let image = try #require(CGContext(data: nil, width: 8, height: 4, bitsPerComponent: 8,
+                                          bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let revision = service.changeCount
+        let encoded = await Task.detached { PasteboardService.encodePNG(image) }.value
+        let png = try #require(encoded)
+        #expect(service.write(png: png, source: "screenshot", ifUnchangedSince: revision))
+        #expect(board.data(forType: .png) == png)
+        #expect(service.currentSource() == "screenshot")
+        #expect(NSImage(pasteboard: board) != nil)
+    }
+}
 
 struct SettingsStoreTests {
     @Test func 模块设置带前缀互不干扰() {

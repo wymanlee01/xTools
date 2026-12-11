@@ -18,6 +18,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         let outputURL: URL
     }
 
+    private let onError: ((Error) -> Void)?
+    init(onError: ((Error) -> Void)? = nil) { self.onError = onError; super.init() }
+    private var reportedError = false
+
     private let queue = DispatchQueue(label: "xtools.recorder")
     private var stream: SCStream?
     private var writer: AVAssetWriter?
@@ -41,6 +45,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         // 视频宽高取偶数，H.264 要求
         let width = Int(options.sourceRect.width * options.pixelScale) / 2 * 2
         let height = Int(options.sourceRect.height * options.pixelScale) / 2 * 2
+        guard width >= 2, height >= 2 else {
+            throw NSError(domain: "xTools.record", code: 2, userInfo: [NSLocalizedDescriptionKey: "录制区域太小，请重新框选"])
+        }
         let config = SCStreamConfiguration()
         config.sourceRect = options.sourceRect
         config.width = width
@@ -108,6 +115,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                     continuation.resume(returning: nil)
                     return
                 }
+                guard writer.status == .writing else {
+                    continuation.resume(returning: nil)
+                    return
+                }
                 self.videoInput?.markAsFinished()
                 self.audioInput?.markAsFinished()
                 self.micInput?.markAsFinished()
@@ -131,7 +142,10 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         // 第一帧画面到了才开始写，音频不能早于画面
         if !sessionStarted {
             guard type == .screen else { return }
-            writer.startWriting()
+            guard writer.startWriting() else {
+                report(writer.error ?? NSError(domain: "xTools.record", code: 3, userInfo: [NSLocalizedDescriptionKey: "无法开始写入录像"]))
+                return
+            }
             writer.startSession(atSourceTime: sampleBuffer.presentationTimeStamp)
             sessionStarted = true
         }
@@ -144,11 +158,20 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         case .audio: input = audioInput
         default: input = micInput
         }
-        if let input, input.isReadyForMoreMediaData { input.append(buffer) }
+        if let input, input.isReadyForMoreMediaData, !input.append(buffer) {
+            report(writer.error ?? NSError(domain: "xTools.record", code: 4, userInfo: [NSLocalizedDescriptionKey: "录像写入失败，请检查磁盘空间"]))
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        queue.async { self.report(error) }
+    }
+
+    private func report(_ error: Error) {
+        guard !reportedError else { return }
+        reportedError = true
         NSLog("[record] 录制中断：\(error)")
+        onError?(error)
     }
 
     /// 暂停过就要把时间往前挪；没暂停过直接用原帧

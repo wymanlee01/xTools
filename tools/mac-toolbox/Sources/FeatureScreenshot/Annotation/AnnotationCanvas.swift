@@ -6,6 +6,7 @@ import AppKit
 final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     let document = AnnotationDocument()
     private let renderer: AnnotationRenderer
+    private let baseImage: CGImage
 
     var tool: AnnotationTool = .rectangle { didSet { finishTextEditing(); selectedId = nil; needsDisplay = true } }
     /// 当前样式（来自工具栏）；改动时同时作用到选中的元素
@@ -32,6 +33,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     private var textField: NSTextField?
 
     init(frame: CGRect, baseImage: CGImage) {
+        self.baseImage = baseImage
         renderer = AnnotationRenderer(baseImage: baseImage, canvasSize: frame.size)
         super.init(frame: frame)
     }
@@ -41,6 +43,11 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     override var acceptsFirstResponder: Bool { true }
 
     /// 导出合成后的图片
+    func exportSnapshot() -> AnnotationRenderSnapshot {
+        finishTextEditing()
+        return AnnotationRenderSnapshot(baseImage: baseImage, canvasSize: bounds.size, items: document.items)
+    }
+
     func renderedImage() -> CGImage? {
         finishTextEditing()
         return renderer.render(document.items)

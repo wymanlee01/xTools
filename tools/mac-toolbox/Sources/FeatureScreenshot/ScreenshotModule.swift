@@ -20,6 +20,9 @@ public final class ScreenshotModule: ToolModule, CaptureService {
 
     /// 正在截屏、遮罩还没显示出来
     private var isStartingCapture = false
+    private(set) var copyTask: Task<Void, Never>?
+    private var copyProgress: HUD.Progress?
+    private var copyGeneration = UUID()
 
     public init() {}
 
@@ -39,6 +42,11 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     }
 
     public func stop() {
+        copyGeneration = UUID()
+        copyTask?.cancel()
+        copyTask = nil
+        copyProgress?.close()
+        copyProgress = nil
         context?.hotkeys.unregisterAll(owner: id)
         session?.finish(.cancel)
     }
@@ -51,7 +59,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         guard let store else { return [] }
         return [
             ScreenshotSettingsPage.make(store: store) { [weak self] in self?.registerHotkey() },
-            AnnotationSettingsPage.make(store: store),
         ]
     }
 
@@ -66,6 +73,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
             try context.hotkeys.register(hotkey, owner: id) { [weak self] in self?.beginCapture() }
         } catch {
             NSLog("[screenshot] 快捷键注册失败：\(error)")
+                HUD.show("快捷键 \(hotkey.displayName) 未启用：\(error.localizedDescription)")
         }
     }
 
@@ -76,7 +84,12 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     // MARK: - CaptureService
 
     public func selectRegion(purpose: CapturePurpose, completion: @escaping (CaptureResult?) -> Void) {
-        guard session == nil else { completion(nil); return }
+        guard session == nil, !isStartingCapture else { completion(nil); return }
+        guard context?.permissions.isGranted(.screenRecording) == true else {
+            context?.permissions.request(.screenRecording)
+            completion(nil)
+            return
+        }
         regionCompletion = completion
         beginCapture(purpose: purpose)
     }
@@ -125,12 +138,15 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                 session.show()
             } catch {
                 NSLog("[screenshot] 截屏失败：\(error)")
+                let completion = self?.regionCompletion
+                self?.regionCompletion = nil
+                completion?(nil)
+                HUD.show("截屏失败，请检查屏幕录制权限后重试")
             }
         }
     }
 
-    private func handle(_ result: CaptureSession.Result, output: CaptureOutput?) {
-        NSLog("[diag] handle \(result) output=\(output != nil) settings=\(settings != nil) region=\(regionCompletion != nil)")
+    func handle(_ result: CaptureSession.Result, output: CaptureOutput?) {
         session = nil
         // 只框选模式：把选区交回调用方（取消时回调 nil）
         if let completion = regionCompletion {
@@ -147,8 +163,11 @@ public final class ScreenshotModule: ToolModule, CaptureService {
             context?.pasteboard.write(string: text, source: id)
             return
         }
-        guard let output else { return }
-        if settings.playSound, result != .ocr { ScreenshotOutput.playSound() }
+        guard let output else {
+            if result == .copy { HUD.show("请先选择有效的截图区域") }
+            return
+        }
+        if settings.playSound, result != .ocr, result != .copy { ScreenshotOutput.playSound() }
 
         // 贴图、OCR 用原图（贴图有自己的圆角和光晕）；复制、保存按设置加圆角和阴影
         switch result {
@@ -158,19 +177,22 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         case .ocr:
             context?.services.resolve(OCRService.self)?.recognize(image: output.image, frame: output.frame)
             return
+        case .copy:
+            copyInBackground(output, settings: settings)
+            return
         default:
             break
         }
         let image = ScreenshotOutput.applyEffects(to: output.image, pixelScale: output.scale, settings: settings)
         switch result {
         case .copy:
-            copy(image)
+            copy(image, scale: output.scale)
         case .save:
             // 保存至文件时同时保存至剪切板
-            if save(image, scale: output.scale, settings: settings) != nil, settings.alsoCopy { copy(image) }
+            if save(image, scale: output.scale, settings: settings) != nil, settings.alsoCopy { copy(image, scale: output.scale) }
         case .saveAndCopy:
             _ = save(image, scale: output.scale, settings: settings)
-            copy(image)
+            copy(image, scale: output.scale)
         case .saveAndOpen:
             if let url = save(image, scale: output.scale, settings: settings) {
                 let app = URL(fileURLWithPath: settings.openAppPath)
@@ -181,9 +203,45 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         }
     }
 
-    private func copy(_ image: CGImage) {
-        NSLog("[diag] copy image=\(image.width)x\(image.height) context=\(context != nil)")
-        context?.pasteboard.write(image: image, source: id)
+    private func copy(_ image: CGImage, scale: CGFloat) {
+        context?.pasteboard.write(image: image, source: id, pixelScale: scale)
+    }
+
+    private func copyInBackground(_ output: CaptureOutput, settings: ScreenshotSettings) {
+        guard let pasteboard = context?.pasteboard else { return }
+        copyTask?.cancel()
+        copyProgress?.close()
+        copyGeneration = UUID()
+        let generation = copyGeneration
+        let revision = pasteboard.changeCount
+        let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: output.scale)
+        let playSound = settings.playSound
+        let image = output.image
+        let snapshot = output.copySnapshot
+        let pixelScale = output.scale
+        copyProgress = HUD.progress("正在复制截图…")
+        copyTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard !Task.isCancelled else { return }
+            let rendered = autoreleasepool { snapshot?.render() ?? (snapshot == nil ? image : nil) }
+            guard !Task.isCancelled else { return }
+            let effected = rendered.map { ScreenshotOutput.applyEffects(to: $0, effects: effects) }
+            guard !Task.isCancelled else { return }
+            let png = effected.flatMap { PasteboardService.encodePNG($0, pixelScale: pixelScale) }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.copyGeneration == generation else { return }
+                self.copyTask = nil
+                guard let png else {
+                    self.copyProgress?.finish("截图复制失败，请重新截图")
+                    self.copyProgress = nil
+                    return
+                }
+                let wrote = pasteboard.write(png: png, source: self.id, ifUnchangedSince: revision)
+                self.copyProgress?.finish(wrote ? "截图已复制到剪贴板" : "剪贴板已更新，未覆盖新内容")
+                self.copyProgress = nil
+                if wrote, playSound { ScreenshotOutput.playSound() }
+            }
+        }
     }
 
     /// 按设置的格式、路径、质量保存；返回保存的文件

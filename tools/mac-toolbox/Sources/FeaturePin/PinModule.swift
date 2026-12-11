@@ -60,6 +60,7 @@ public final class PinModule: ToolModule {
                 try context.hotkeys.register(hotkey, owner: id, action: action)
             } catch {
                 NSLog("[pin] 快捷键 \(hotkey.displayName) 注册失败：\(error)")
+                HUD.show("快捷键 \(hotkey.displayName) 未启用：\(error.localizedDescription)")
             }
         }
     }

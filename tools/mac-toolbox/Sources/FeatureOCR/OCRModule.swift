@@ -13,11 +13,25 @@ public final class OCRModule: ToolModule, OCRService {
     private var window: OCRWindowController?
     /// 上一次识别的区域（固定区域模式下直接再截这里）
     private var lastFrame: CGRect?
+    private var recognitionID = UUID()
+    private var recognition: Task<Void, Never>?
+    private var timeout: Task<Void, Never>?
+    private var cancellation: RecognitionCancellation?
 
     public init() {}
 
-    /// 菜单里不放入口，只用快捷键（默认 F4）
-    public func menuItems() -> [NSMenuItem] { [] }
+    public func menuItems() -> [NSMenuItem] {
+        let item = NSMenuItem(title: recognition == nil ? "识别屏幕文字" : "取消文字识别", action: #selector(menuAction), keyEquivalent: "")
+        item.target = self
+        item.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
+        if recognition == nil { item.setHotkey(settings?.hotkey) }
+        return [item]
+    }
+
+    @objc private func menuAction() {
+        if recognition != nil { cancelRecognition(); window?.showStatus("已取消识别") }
+        else { startOCR() }
+    }
 
     public func start(context: ToolContext) {
         self.context = context
@@ -27,6 +41,8 @@ public final class OCRModule: ToolModule, OCRService {
     }
 
     public func stop() {
+        cancelRecognition()
+        window?.close()
         context?.hotkeys.unregisterAll(owner: id)
     }
 
@@ -47,6 +63,7 @@ public final class OCRModule: ToolModule, OCRService {
             try context.hotkeys.register(hotkey, owner: id) { [weak self] in self?.startOCR() }
         } catch {
             NSLog("[ocr] 快捷键注册失败：\(error)")
+                HUD.show("快捷键 \(hotkey.displayName) 未启用：\(error.localizedDescription)")
         }
     }
 
@@ -69,23 +86,57 @@ public final class OCRModule: ToolModule, OCRService {
     // MARK: - OCRService
 
     public func recognize(image: CGImage, frame: CGRect?) {
-        guard let settings, let pasteboard = context?.pasteboard else { return }
+        guard let settings, context?.pasteboard != nil else { return }
+        cancelRecognition()
+        let token = recognitionID
+        let cancellation = RecognitionCancellation()
+        self.cancellation = cancellation
         if let frame { lastFrame = frame }
         let showWindow = !settings.copyWithoutWindow
         if showWindow {
-            if window == nil { window = OCRWindowController(settings: settings, pasteboard: pasteboard) }
+            if window == nil, let pasteboard = context?.pasteboard {
+                window = OCRWindowController(settings: settings, pasteboard: pasteboard)
+                window?.onCancel = { [weak self] in self?.cancelRecognition(); self?.window?.showStatus("已取消识别") }
+                window?.onClose = { [weak self] in self?.cancelRecognition() }
+            }
             window?.showLoading()
         }
-        // Vision 识别比较耗时，放到后台线程
-        Task.detached(priority: .userInitiated) {
-            let text = TextRecognizer.recognize(image).text
-            await MainActor.run { [weak self] in self?.deliver(text, showWindow: showWindow) }
+        if !showWindow { HUD.show("正在识别文字…可从菜单栏取消") }
+        recognition = Task.detached(priority: .userInitiated) { [weak self] in
+            let text = autoreleasepool { TextRecognizer.recognize(image, cancellation: cancellation).text }
+            guard !Task.isCancelled, !cancellation.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.recognitionID == token else { return }
+                self.timeout?.cancel()
+                self.timeout = nil
+                self.recognition = nil
+                self.cancellation = nil
+                self.deliver(text, showWindow: showWindow)
+            }
         }
+        timeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled, let self, self.recognitionID == token else { return }
+            self.cancelRecognition()
+            if showWindow { self.window?.showStatus("识别超时，请缩小区域后重试") }
+            else { HUD.show("识别超时，请缩小区域后重试") }
+        }
+    }
+
+    private func cancelRecognition() {
+        recognitionID = UUID()
+        cancellation?.cancel()
+        cancellation = nil
+        recognition?.cancel()
+        recognition = nil
+        timeout?.cancel()
+        timeout = nil
     }
 
     private func deliver(_ text: String, showWindow: Bool) {
         guard let settings else { return }
-        let output = settings.joinLines ? TextRecognizer.joinLines(text) : text
+        var output = settings.joinLines ? TextRecognizer.joinLines(text) : text
+        if settings.englishSymbols { output = TextRecognizer.englishSymbols(output) }
         if settings.alwaysCopy || !showWindow { context?.pasteboard.write(string: output, source: id) }
         if showWindow {
             window?.show(text)

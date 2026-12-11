@@ -138,7 +138,7 @@ final class PinController: NSObject {
     // MARK: - 拷贝、保存、打开方式
 
     func copyToPasteboard() {
-        manager?.pasteboard.write(image: image, source: "pin")
+        manager?.pasteboard.write(image: image, source: "pin", pixelScale: pixelScale)
     }
 
     func saveAs() {

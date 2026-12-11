@@ -34,6 +34,7 @@ public enum ClipCardStyle: Equatable {
 
 /// 列表里的一张卡片：左边来源应用图标，中间内容，右上时间，右下 “⌘ 1”
 /// 卡片之间留空，选中时强调色描边
+@MainActor
 final class ClipCardView: NSTableCellView {
     /// 所有卡片一样高（同 PasteNow）：卡片 80 + 间距 10
     static let rowHeight: CGFloat = 90
@@ -70,9 +71,10 @@ final class ClipCardView: NSTableCellView {
         // 内容
         let contentX: CGFloat = 50
         let contentWidth = w - contentX - 50
-        if style == .image, let url = store.imageURL(for: item), let image = NSImage(contentsOf: url) {
+        if style == .image, let url = store.imageURL(for: item) {
             // 缩略图在卡片里等比缩小、居中，高度固定，不撑高卡片
-            let thumb = NSImageView(image: image)
+            let thumb = NSImageView()
+            ClipThumbnailLoader.shared.load(url, into: thumb)
             thumb.imageScaling = .scaleProportionallyDown
             thumb.frame = CGRect(x: contentX, y: 12, width: contentWidth, height: h - 24)
             thumb.autoresizingMask = [.width]

@@ -60,8 +60,7 @@ public final class FinderMenuModule: ToolModule {
     public func settingsPages() -> [SettingsPageInfo] {
         guard let settings else { return [] }
         let onChange: () -> Void = { [weak self] in self?.pushConfig() }
-        return [FinderMenuSettingsPage.make(settings: settings, onChange: onChange),
-                FinderAppsSettingsPage.make(settings: settings, onChange: onChange)]
+        return [FinderMenuSettingsPage.make(settings: settings, onChange: onChange)]
     }
 
     // MARK: - 和扩展握手

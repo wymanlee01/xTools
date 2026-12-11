@@ -143,6 +143,43 @@ struct ClipCaptureTests {
         #expect(ClipCapture.read(board, store: makeStore(), options: .init(), source: nil) == nil)
         board.releaseGlobally()
     }
+
+    @Test func PNG截图保存原始数据并保持像素尺寸() throws {
+        let board = makeBoard(), store = makeStore()
+        defer { board.releaseGlobally() }
+        let image = NSImage(size: CGSize(width: 8, height: 4), flipped: false) { rect in
+            NSColor.red.setFill(); rect.fill(); return true
+        }
+        let cg = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let png = try #require(PasteboardService.encodePNG(cg, pixelScale: 2))
+        board.setData(png, forType: .png)
+        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        let saved = try Data(contentsOf: #require(store.imageURL(for: clip)))
+        #expect(saved == png)
+        #expect(clip.imageWidth == cg.width && clip.imageHeight == cg.height)
+        // 历史回写剪贴板后，也应保留截图所在屏幕的倍率。
+        let restored = ClipCapture.pasteboardItems(for: clip, store: store, plainText: false)
+        board.clearContents()
+        board.writeObjects(restored)
+        let restoredImage = try #require(NSImage(pasteboard: board))
+        #expect(abs(restoredImage.size.width - CGFloat(cg.width) / 2) < 0.1)
+        #expect(ClipCapture.read(board, store: store, options: .init(recordImages: false), source: nil) == nil)
+    }
+
+    @Test func PNG损坏时仍能记录TIFF图片() throws {
+        let board = makeBoard(), store = makeStore()
+        defer { board.releaseGlobally() }
+        let image = NSImage(size: CGSize(width: 8, height: 4), flipped: false) { rect in
+            NSColor.red.setFill(); rect.fill(); return true
+        }
+        let item = NSPasteboardItem()
+        item.setData(Data("invalid".utf8), forType: .png)
+        item.setData(try #require(image.tiffRepresentation), forType: .tiff)
+        board.writeObjects([item])
+        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        #expect(clip.kind == .image)
+        #expect(clip.imageWidth ?? 0 > 0)
+    }
 }
 
 struct ClipCardStyleTests {

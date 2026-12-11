@@ -24,7 +24,7 @@ public enum AnnotationTool: Int, CaseIterable {
 }
 
 /// 颜色（sRGB 分量），和界面无关，方便测试和导出
-public struct AnnotationColor: Equatable {
+public struct AnnotationColor: Equatable, Sendable {
     public var red, green, blue: CGFloat
 
     public init(red: CGFloat, green: CGFloat, blue: CGFloat) {
@@ -48,14 +48,14 @@ public struct AnnotationColor: Equatable {
 }
 
 /// 文字、步骤标注的背景（选项来自 iShot：无 / 底色 / 描边）
-public enum TextBackground: Int, CaseIterable {
+public enum TextBackground: Int, CaseIterable, Sendable {
     case none, fill, stroke
 
     public var title: String { ["无", "底色", "描边"][rawValue] }
 }
 
 /// 画笔模式（选项来自 iShot：单一颜色 / 高斯模糊 / 马赛克）
-public enum PencilMode: Int, CaseIterable {
+public enum PencilMode: Int, CaseIterable, Sendable {
     case color, blur, mosaic
 
     public var title: String { ["单一颜色", "高斯模糊", "马赛克"][rawValue] }
@@ -75,7 +75,7 @@ public let textBackgroundColors: [AnnotationColor] = [
 ]
 
 /// 一个元素的样式；对应工具栏第二行的“大小、不透明度、颜色”和各工具的专属选项
-public struct AnnotationStyle: Equatable {
+public struct AnnotationStyle: Equatable, Sendable {
     public var color = AnnotationColor.presets[0]
     /// “大小”滑块 1~100，不同工具换算成各自的尺寸
     public var size: CGFloat = 20
@@ -107,7 +107,7 @@ public struct AnnotationStyle: Equatable {
 }
 
 /// 一个标注元素的形状数据（坐标都是选区内的点坐标，原点左下）
-public enum AnnotationShape: Equatable {
+public enum AnnotationShape: Equatable, Sendable {
     case rectangle(CGRect)
     case ellipse(CGRect)
     case line(from: CGPoint, to: CGPoint)
@@ -122,7 +122,7 @@ public enum AnnotationShape: Equatable {
 }
 
 /// 一个标注元素
-public struct Annotation: Equatable, Identifiable {
+public struct Annotation: Equatable, Identifiable, Sendable {
     public let id: UUID
     public var shape: AnnotationShape
     public var style: AnnotationStyle

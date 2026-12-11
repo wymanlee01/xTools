@@ -3,6 +3,7 @@ import AppKit
 /// 开始录制前的倒计时（同 iShot 的 CircleCounterView：半透明黑底、白色圆弧随时间缩短、HelveticaNeue-Bold 45 号数字）
 @MainActor
 final class CountdownWindow: NSPanel {
+    private var timer: Timer?
     private let counter = CountdownView(frame: CGRect(x: 0, y: 0, width: 150, height: 150))
 
     init(center: CGPoint) {
@@ -20,12 +21,14 @@ final class CountdownWindow: NSPanel {
         guard seconds > 0 else { completion(); return }
         orderFrontRegardless()
         let start = Date()
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+        counter.update(remaining: Double(seconds), total: Double(seconds))
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
             Task { @MainActor in
                 guard let self else { timer.invalidate(); return }
                 let remaining = Double(seconds) - Date().timeIntervalSince(start)
                 if remaining <= 0 {
                     timer.invalidate()
+                    self.timer = nil
                     self.orderOut(nil)
                     completion()
                 } else {
@@ -33,6 +36,11 @@ final class CountdownWindow: NSPanel {
                 }
             }
         }
+    }
+    func cancel() {
+        timer?.invalidate()
+        timer = nil
+        orderOut(nil)
     }
 }
 
@@ -108,6 +116,7 @@ final class RecordingStatusItem {
     private var elapsed: TimeInterval = 0
     private var lastTick = Date()
     private(set) var isPaused = false
+    private var message: String?
     private let pauseItem = NSMenuItem(title: "暂停录制", action: nil, keyEquivalent: "")
 
     init(pauseTitle: String, stopTitle: String, onPause: @escaping () -> Void, onStop: @escaping () -> Void) {
@@ -131,6 +140,13 @@ final class RecordingStatusItem {
 
     private var actions: [MenuAction] = []
 
+    func setMessage(_ message: String?) {
+        if self.message != nil, message == nil { elapsed = 0; lastTick = Date() }
+        self.message = message
+        pauseItem.isEnabled = message == nil
+        refresh()
+    }
+
     func setPaused(_ paused: Bool, pauseTitle: String) {
         isPaused = paused
         pauseItem.title = pauseTitle
@@ -144,14 +160,14 @@ final class RecordingStatusItem {
 
     private func tick() {
         let now = Date()
-        if !isPaused { elapsed += now.timeIntervalSince(lastTick) }
+        if !isPaused && message == nil { elapsed += now.timeIntervalSince(lastTick) }
         lastTick = now
         refresh()
     }
 
     private func refresh() {
         let seconds = Int(elapsed)
-        let text = String(format: "%@ %02d:%02d", isPaused ? "❚❚" : "●", seconds / 60, seconds % 60)
+        let text = message ?? String(format: "%@ %02d:%02d", isPaused ? "❚❚" : "●", seconds / 60, seconds % 60)
         item.button?.attributedTitle = NSAttributedString(string: text, attributes: [
             .foregroundColor: isPaused ? NSColor.systemOrange : NSColor.systemRed,
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),

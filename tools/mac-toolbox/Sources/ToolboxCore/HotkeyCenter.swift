@@ -108,11 +108,21 @@ extension NSMenuItem {
     }
 }
 
-public enum HotkeyError: Error, Equatable {
+public enum HotkeyError: Error, Equatable, LocalizedError {
     /// 应用内已有模块占用了这个快捷键
     case conflict(owner: String)
     /// 系统或其他应用占用（注册失败）
     case registerFailed(OSStatus)
+
+    public var errorDescription: String? {
+        switch self {
+        case .conflict(let owner):
+            let name = ["screenshot": "截图", "clipboard": "粘贴板", "ocr": "OCR", "record": "录屏", "pin": "贴图", "window": "分屏"][owner] ?? owner
+            return "这个快捷键已被“\(name)”占用，请选择其他按键。"
+        case .registerFailed:
+            return "这个快捷键无法注册，可能已被系统或其他应用占用。请更换快捷键。"
+        }
+    }
 }
 
 /// 统一注册全局快捷键，并检查模块之间的冲突
@@ -129,6 +139,7 @@ public final class HotkeyCenter {
     private var owners: [Hotkey: UInt32] = [:]
     private var nextId: UInt32 = 1
     private var handlerInstalled = false
+    private var eventHandler: EventHandlerRef?
     /// 应用内按键监听（见 installHandlerIfNeeded）
     private var localMonitor: Any?
     /// 每个快捷键上次执行的时间：全局和应用内两条路可能同时收到同一次按键，0.3 秒内只执行一次
@@ -146,8 +157,33 @@ public final class HotkeyCenter {
 
     /// 设置页的快捷键录入框正在录键时为 true：这时按下的组合键是要录进去的，不当快捷键执行
     public static var isRecordingShortcut = false
+    static var recordRegisteredHotkey: ((Hotkey) -> Void)?
+    static var recordingFinishedAt = Date.distantPast
 
-    public init() {}
+    private static weak var active: HotkeyCenter?
+
+    public init() { Self.active = self }
+
+    deinit {
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+        for entry in entries.values { UnregisterEventHotKey(entry.ref) }
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        menuTimer?.invalidate()
+    }
+
+    /// 设置控件在提交之前预检；失败不改设置，也不注销原快捷键。
+    public static func validate(_ candidate: Hotkey, replacing previous: Hotkey?) throws {
+        guard candidate != previous, let center = active else { return }
+        if let id = center.owners[candidate], let entry = center.entries[id] {
+            throw HotkeyError.conflict(owner: entry.owner)
+        }
+        var reference: EventHotKeyRef?
+        let status = RegisterEventHotKey(candidate.keyCode, candidate.carbonModifiers,
+                                        EventHotKeyID(signature: OSType(0x7854_6573), id: 0),
+                                        GetApplicationEventTarget(), 0, &reference)
+        if let reference { UnregisterEventHotKey(reference) }
+        guard status == noErr, reference != nil else { throw HotkeyError.registerFailed(status) }
+    }
 
     /// 注册快捷键；owner 一般传模块 id，方便排查冲突
     public func register(_ hotkey: Hotkey, owner: String, action: @escaping () -> Void) throws {
@@ -177,8 +213,13 @@ public final class HotkeyCenter {
         }
     }
 
-    fileprivate func fire(id: UInt32) {
+    func fire(id: UInt32) {
+        if Self.isRecordingShortcut {
+            if let hotkey = owners.first(where: { $0.value == id })?.key { Self.recordRegisteredHotkey?(hotkey) }
+            return
+        }
         let now = Date()
+        guard now.timeIntervalSince(Self.recordingFinishedAt) > 0.3 else { return }
         if let last = lastFired[id], now.timeIntervalSince(last) < 0.3 { return }
         if firedInMenu.contains(id), openMenu != nil || now.timeIntervalSince(menuClosedAt) < 0.5 { return }
         lastFired[id] = now
@@ -255,7 +296,7 @@ public final class HotkeyCenter {
             let center = Unmanaged<HotkeyCenter>.fromOpaque(userData).takeUnretainedValue()
             MainActor.assumeIsolated { center.fire(id: hotkeyId.id) }
             return noErr
-        }, 1, &eventType, selfPtr, nil)
+        }, 1, &eventType, selfPtr, &eventHandler)
 
         // xTools 自己的窗口拿着键盘时（偏好设置窗口、粘贴板这类不激活的浮动面板），
         // 系统把按键直接发给窗口、不会当全局快捷键触发，所以在应用内再匹配一次

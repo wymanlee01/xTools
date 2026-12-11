@@ -10,8 +10,8 @@ final class PinView: NSView {
     weak var controller: PinController?
 
     private let imageLayer = CALayer()
-    private let closeButton = PinView.makeButton(symbol: "xmark.circle.fill", label: "关闭")
-    private let helpButton = PinView.makeButton(symbol: "questionmark.circle.fill", label: "帮助")
+    private let closeButton = PinControlButton(kind: .close)
+    private let helpButton = PinControlButton(kind: .help)
     private let opacitySlider = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: nil)
     private let opacityLabel = PinView.makeLabel()
     private let scaleLabel = PinView.makeLabel()
@@ -93,6 +93,10 @@ final class PinView: NSView {
         let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         hoverArea = area
+        if let window, window.isVisible {
+            mouseInside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            refreshControls()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -116,6 +120,8 @@ final class PinView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        mouseInside = true
+        refreshControls()
         if event.clickCount == 2, controller?.doubleClickCloses == true { controller?.close() }
     }
 
@@ -152,15 +158,6 @@ final class PinView: NSView {
         controller?.setOpacity(CGFloat(opacitySlider.doubleValue) / 100)
     }
 
-    private static func makeButton(symbol: String, label: String) -> NSButton {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
-            .withSymbolConfiguration(.init(pointSize: 18, weight: .regular).applying(.init(hierarchicalColor: .white)))
-        let button = NSButton(image: image ?? NSImage(), target: nil, action: nil)
-        button.isBordered = false
-        button.toolTip = label
-        return button
-    }
-
     /// 白字黑底小标签（iShot 用 12pt 字号，透明度 0.8）
     private static func makeLabel() -> NSTextField {
         let label = NSTextField(labelWithString: "")
@@ -170,5 +167,74 @@ final class PinView: NSView {
         label.backgroundColor = NSColor.black.withAlphaComponent(0.6)
         label.alphaValue = 0.8
         return label
+    }
+}
+
+/// 浅灰圆形底、深色符号；原生按钮负责完整的点击跟踪。
+private final class PinControlButton: NSButton {
+    enum Kind { case close, help }
+    private let kind: Kind
+    private var hovering = false
+    private var hoverArea: NSTrackingArea?
+
+    init(kind: Kind) {
+        self.kind = kind
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        setButtonType(.momentaryChange)
+        let label = kind == .close ? "关闭" : "帮助"
+        toolTip = label
+        setAccessibilityLabel(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+        let top = NSColor(srgbRed: 0.91, green: 0.93, blue: 0.94, alpha: 1)
+        let bottom = NSColor(srgbRed: 0.65, green: 0.69, blue: 0.71, alpha: 1)
+        if cell?.isHighlighted == true {
+            NSColor(srgbRed: 0.60, green: 0.64, blue: 0.66, alpha: 1).setFill()
+            circle.fill()
+        } else {
+            NSGradient(starting: hovering ? .white : top, ending: bottom)?.draw(in: circle, angle: -90)
+        }
+        NSColor.black.withAlphaComponent(0.18).setStroke()
+        circle.lineWidth = 0.5
+        circle.stroke()
+
+        let ink = NSColor(srgbRed: 0.16, green: 0.18, blue: 0.19, alpha: 1)
+        switch kind {
+        case .close:
+            let path = NSBezierPath()
+            let c = CGPoint(x: bounds.midX, y: bounds.midY)
+            path.move(to: CGPoint(x: c.x - 4.5, y: c.y - 4.5))
+            path.line(to: CGPoint(x: c.x + 4.5, y: c.y + 4.5))
+            path.move(to: CGPoint(x: c.x - 4.5, y: c.y + 4.5))
+            path.line(to: CGPoint(x: c.x + 4.5, y: c.y - 4.5))
+            path.lineWidth = 1.15
+            path.lineCapStyle = .round
+            ink.setStroke()
+            path.stroke()
+        case .help:
+            let text = "?" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: ink]
+            let size = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 + 0.5), withAttributes: attributes)
+        }
     }
 }
