@@ -153,7 +153,9 @@ struct ClipCaptureTests {
         let cg = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
         let png = try #require(PasteboardService.encodePNG(cg, pixelScale: 2))
         board.setData(png, forType: .png)
+        board.setString("1", forType: PasteboardService.shadowInsetType)
         let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        #expect(clip.shadowInset == 1)
         let saved = try Data(contentsOf: #require(store.imageURL(for: clip)))
         #expect(saved == png)
         #expect(clip.imageWidth == cg.width && clip.imageHeight == cg.height)
@@ -161,6 +163,7 @@ struct ClipCaptureTests {
         let restored = ClipCapture.pasteboardItems(for: clip, store: store, plainText: false)
         board.clearContents()
         board.writeObjects(restored)
+        #expect(board.string(forType: PasteboardService.shadowInsetType) == "1")
         let restoredImage = try #require(NSImage(pasteboard: board))
         #expect(abs(restoredImage.size.width - CGFloat(cg.width) / 2) < 0.1)
         #expect(ClipCapture.read(board, store: store, options: .init(recordImages: false), source: nil) == nil)
@@ -238,5 +241,67 @@ struct ClipboardPanelPlacementTests {
         let frame = ClipboardPanel.frame(near: CGPoint(x: 700, y: 400), size: CGSize(width: 500, height: 1400), in: main)
         #expect(main.contains(frame))
         #expect(frame.height == main.height - gap * 2)
+    }
+}
+
+struct ClipSearchTests {
+    @Test func 新查询可中止旧查询且不返回部分结果() {
+        let items = (0..<5000).map { ClipItem(kind: .text, text: "hello", fingerprint: String($0)) }
+        var scanned = 0
+        let result = ClipStore.search(items, filter: .all, query: "hello") {
+            scanned += 1
+            return scanned == 16
+        }
+        #expect(result == nil)
+        #expect(scanned == 16)
+    }
+
+    @Test func 快照搜索保留顺序和分类() {
+        let a = ClipItem(kind: .text, text: "Swift", fingerprint: "a")
+        let b = ClipItem(kind: .image, sourceName: "Swift Editor", pinned: true, fingerprint: "b")
+        let c = ClipItem(kind: .files, filePaths: ["/tmp/main.swift"], fingerprint: "c")
+        let items = [a, b, c]
+        #expect(ClipStore.search(items, filter: .all, query: "  SWIFT ") == items)
+        #expect(ClipStore.search(items, filter: .pinned, query: "swift") == [b])
+        #expect(ClipStore.search(items, filter: .files, query: "main") == [c])
+        #expect(ClipStore.search(items, filter: .all, query: " ") == items)
+    }
+}
+
+struct ClipboardSettingsShortcutTests {
+    @Test func 默认快捷键() {
+        #expect(ClipboardSettings.defaultHotkey.displayName == "F7")
+    }
+}
+
+@MainActor
+struct ClipboardGlassTests {
+    @Test func 玻璃栏覆盖滚动区并为首尾记录留出空间() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ClipStore(directory: directory)
+        for i in 1...10 {
+            store.add(ClipItem(kind: .text, text: "示例 \(i)", fingerprint: String(i)), limit: 10, keepDays: nil)
+        }
+        let panel = ClipboardPanel(store: store)
+        let root = try #require(panel.contentView)
+        let scroll = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        let table = try #require(scroll.documentView as? NSTableView)
+        panel.reload()
+        for size in [CGSize(width: 320, height: 560), CGSize(width: 460, height: 420)] {
+            panel.setContentSize(size)
+            root.layoutSubtreeIfNeeded()
+            #expect(scroll.frame == root.bounds)
+            let bars = root.subviews.filter { $0.frame.width == size.width && $0.frame.height < 100 && !($0 is NSTextField) }
+            #expect(bars.count == 2)
+            let top = try #require(bars.first { $0.frame.maxY == size.height })
+            let bottom = try #require(bars.first { $0.frame.minY == 0 })
+            for index in [0, 5, 9, 0] {
+                table.scrollRowToVisible(index)
+                let rect = table.convert(table.rect(ofRow: index), to: root)
+                #expect(rect.minY >= bottom.frame.maxY)
+                #expect(rect.maxY <= top.frame.minY)
+            }
+        }
     }
 }

@@ -92,17 +92,11 @@ final class SelectionView: NSView {
     /// 截图像素 / 点
     var pixelScale: CGFloat { frozen.scale }
 
-    /// 复制只快照标注，关闭遮罩之前不做全尺寸渲染。
-    func copySnapshot() -> AnnotationRenderSnapshot? {
+    /// 导出时只快照标注，关闭遮罩之前不做全尺寸渲染。
+    func exportSnapshot() -> AnnotationRenderSnapshot? {
         if let canvas { return canvas.exportSnapshot() }
         guard let image = baseImage(), let selection else { return nil }
         return AnnotationRenderSnapshot(baseImage: image, canvasSize: selection.size, items: [])
-    }
-
-    /// 选区对应的图片；有标注时返回合成后的图片
-    func croppedImage() -> CGImage? {
-        if let canvas { return canvas.renderedImage() }
-        return baseImage()
     }
 
     /// 选区内的原始截图
@@ -132,6 +126,8 @@ final class SelectionView: NSView {
 
     /// 记下光标位置；还没有选区时，高亮光标下最前面的窗口
     private func updateHover(at point: CGPoint) {
+        let previous = cursor
+        let previousWindow = hoverWindow
         cursor = point
         if selection == nil {
             hoverWindow = windowRects.first { $0.contains(point) }
@@ -139,7 +135,17 @@ final class SelectionView: NSView {
         updateCursor(at: point)
         // 选区定下后鼠标移动不改变画面（放大镜、十字线、窗口高亮都只在框选前出现），
         // 不再每动一下就重画整屏遮罩，否则在工具栏上移动、点击会卡
-        if selection == nil { needsDisplay = true }
+        guard selection == nil else { return }
+        guard previousWindow == hoverWindow, let previous else { needsDisplay = true; return }
+        for location in [previous, point] {
+            if showsMagnifier {
+                setNeedsDisplay(Magnifier.frame(near: location, in: bounds).insetBy(dx: -6, dy: -6))
+            }
+            if settings.crosshair {
+                setNeedsDisplay(CGRect(x: 0, y: location.y - 2, width: bounds.width, height: 4))
+                setNeedsDisplay(CGRect(x: location.x - 2, y: 0, width: 4, height: bounds.height))
+            }
+        }
     }
 
     override func mouseDown(with event: NSEvent) {

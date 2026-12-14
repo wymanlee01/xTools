@@ -22,7 +22,7 @@ public protocol ToolModule: AnyObject {
 }
 
 extension Notification.Name {
-    /// 模块请求打开偏好设置窗口（由 App 处理）
+    /// 发送方传入 ToolModule 时定位到该模块的设置页，传 nil 时保持当前页。
     public static let xToolsOpenSettings = Notification.Name("io.github.wymanlee01.xtools.openSettings")
 }
 

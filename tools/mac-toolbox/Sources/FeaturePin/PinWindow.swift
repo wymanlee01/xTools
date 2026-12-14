@@ -11,7 +11,7 @@ final class PinWindow: NSWindow {
         collectionBehavior = allSpaces ? [.canJoinAllSpaces] : []
         isMovableByWindowBackground = true
         acceptsMouseMovedEvents = true
-        // 系统阴影关掉，光晕画在图片四周的留边里（同 iShot）
+        // 系统阴影关掉，由贴图图层绘制光晕
         hasShadow = false
         isReleasedWhenClosed = false
     }

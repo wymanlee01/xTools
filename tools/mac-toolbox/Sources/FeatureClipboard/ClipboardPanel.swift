@@ -1,6 +1,6 @@
 import AppKit
 
-/// 粘贴板面板，样式参考 PasteNow 官网截图：在鼠标旁弹出、毛玻璃圆角；
+/// 粘贴板面板，样式参考 PasteNow 官网截图：在鼠标旁弹出、上下玻璃栏；
 /// 顶栏（固定按钮、搜索框、设置齿轮）+ 胶囊分类标签 + 卡片列表 + 底栏条数
 /// 不抢焦点（粘贴时目标应用仍在前台）
 /// 操作：输入即搜索；↑↓ 选择；回车粘贴，⇧回车粘贴为纯文本；⌘1~9 直接粘贴第几条；
@@ -30,13 +30,16 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     private let search = NSSearchField()
     private let tabs = PillTabs(titles: ClipFilter.allCases.map(\.title))
     private let table = NSTableView()
+    private static let headerHeight: CGFloat = 88
+    private static let footerHeight: CGFloat = 32
     private let emptyLabel = NSTextField(labelWithString: "还没有记录")
     private let countLabel = NSTextField(labelWithString: "")
     private var pinButton: NSButton!
     /// 固定面板：点到别处也不收起
     private var keepOpen = false
     private var keyMonitor: Any?
-    private var searchUpdate: DispatchWorkItem?
+    private var searchUpdate: Task<Void, Never>?
+    private var pendingKeys: [(ClipboardPanel) -> Void] = []
     private lazy var preview = ClipPreviewPanel()
 
     init(store: ClipStore) {
@@ -63,17 +66,18 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     /// 打开面板：在鼠标旁边弹出，大小按用户上次调整的来，淡入显示
     func show() {
         search.stringValue = ""
-        reload()
-        select(0)
+        reload(resetSelection: true)
         let mouse = NSEvent.mouseLocation
         let visible = Self.screen(containing: mouse)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         var size = Self.defaultSize
         if let saved = savedSize?().map(NSSizeFromString), saved.width > 0, saved.height > 0 { size = saved }
         setFrame(Self.frame(near: mouse, size: size, in: visible), display: false)
-        if !isVisible { alphaValue = 0 }
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !isVisible { alphaValue = animate ? 0 : 1 }
         present()
+        guard animate else { return }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.15
+            context.duration = 0.11
             animator().alphaValue = 1
         }
     }
@@ -111,6 +115,7 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     func hide() {
         searchUpdate?.cancel()
         searchUpdate = nil
+        pendingKeys.removeAll()
         preview.orderOut(nil)
         stopKeyMonitor()
         orderOut(nil)
@@ -123,22 +128,59 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     /// 历史变化后刷新列表，尽量保持选中项
-    func reload() {
-        let selectedID = rows.indices.contains(table.selectedRow) ? rows[table.selectedRow].id : nil
-        rows = store.filtered(filter, query: search.stringValue)
+    func reload(resetSelection: Bool = false) {
+        searchUpdate?.cancel()
+        searchUpdate = nil
+        if resetSelection { pendingKeys.removeAll() }
+        let query = search.stringValue
+        let snapshot = store.items
+        let category = filter
+        if query.isEmpty {
+            apply(store.filtered(category, query: ""), resetSelection: resetSelection)
+            return
+        }
+        // 脱离主线程扫描值快照，取消时连同正在扫描的任务一起终止。
+        searchUpdate = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+            let worker = Task.detached(priority: .userInitiated) {
+                ClipStore.search(snapshot, filter: category, query: query, cancelled: { Task.isCancelled })
+            }
+            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self, let result else { return }
+            self.searchUpdate = nil
+            self.apply(result, resetSelection: resetSelection)
+        }
+    }
+
+    private func apply(_ result: [ClipItem], resetSelection: Bool) {
+        let selectedID = resetSelection ? nil : selectedItem?.id
+        rows = result
         table.reloadData()
         let index = selectedID.flatMap { id in rows.firstIndex { $0.id == id } } ?? 0
-        if !rows.isEmpty { select(index) }
+        if !rows.isEmpty { select(index) } else { preview.orderOut(nil) }
         emptyLabel.isHidden = !rows.isEmpty
         emptyLabel.stringValue = store.items.isEmpty ? "还没有记录，复制点东西试试" : "没有匹配的记录"
         countLabel.stringValue = "\(rows.count) 条"
+        let keys = pendingKeys
+        pendingKeys.removeAll()
+        for key in keys {
+            guard isVisible, searchUpdate == nil else { break }
+            key(self)
+        }
+    }
+
+    private func whenReady(_ action: @escaping (ClipboardPanel) -> Void) {
+        if searchUpdate != nil { pendingKeys.append(action) } else { action(self) }
     }
 
     private func select(_ index: Int) {
         guard rows.indices.contains(index) else { return }
-        table.selectRowIndexes([index], byExtendingSelection: false)
+        if table.selectedRow != index {
+            table.selectRowIndexes([index], byExtendingSelection: false)
+        } else if preview.isVisible {
+            preview.show(rows[index], store: store, beside: self)
+        }
         table.scrollRowToVisible(index)
-        if preview.isVisible { preview.show(rows[index], store: store, beside: self) }
     }
 
     private var selectedItem: ClipItem? {
@@ -149,48 +191,22 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
 
     private func buildLayout() {
         let w = Self.defaultSize.width, h = Self.defaultSize.height
-        let root = NSVisualEffectView(frame: CGRect(x: 0, y: 0, width: w, height: h))
-        root.material = .sidebar
-        root.blendingMode = .behindWindow
-        root.state = .active
-        // 毛玻璃由系统直接绘制，不认图层圆角，要用遮罩图才能裁出圆角
-        root.maskImage = Self.roundedMask(radius: 14)
+        let root = ClipboardBackground(frame: CGRect(x: 0, y: 0, width: w, height: h))
         root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        root.layer?.cornerRadius = 14
+        root.layer?.masksToBounds = true
         contentView = root
 
-        // 顶栏：固定按钮 | 搜索框 | 设置齿轮
-        pinButton = iconButton("pin", tip: "固定面板（点别处不收起）", action: #selector(togglePinPanel))
-        pinButton.frame = CGRect(x: 10, y: h - 40, width: 26, height: 26)
-        pinButton.autoresizingMask = [.minYMargin]
-        root.addSubview(pinButton)
-        let gear = iconButton("gearshape", tip: "偏好设置", action: #selector(openSettings))
-        gear.frame = CGRect(x: w - 36, y: h - 40, width: 26, height: 26)
-        gear.autoresizingMask = [.minXMargin, .minYMargin]
-        root.addSubview(gear)
-        search.frame = CGRect(x: 40, y: h - 39, width: w - 82, height: 24)
-        search.placeholderString = "输入以搜索…"
-        search.delegate = self
-        search.focusRingType = .none
-        search.autoresizingMask = [.width, .minYMargin]
-        root.addSubview(search)
-
-        // 胶囊分类标签
-        tabs.frame.origin = CGPoint(x: 12, y: h - 72)
-        tabs.autoresizingMask = [.minYMargin]
-        tabs.onSelect = { [weak self] index in
-            self?.filter = ClipFilter(rawValue: index) ?? .all
-            self?.reload()
-        }
-        root.addSubview(tabs)
-
         // 卡片列表
-        let scroll = OverlayScrollView(frame: CGRect(x: 0, y: 34, width: w, height: h - 34 - 80))
+        let scroll = OverlayScrollView(frame: root.bounds)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        // 列表上下留点空，滚动条不贴着顶栏和底栏；卡片右侧留出的空位正好放滚动条
+        // 让卡片在两条玻璃栏下面滚动，同时给首尾行和滚动条留出空间。
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
-        scroll.scrollerInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        let insets = NSEdgeInsets(top: Self.headerHeight + 4, left: 0, bottom: Self.footerHeight + 4, right: 0)
+        scroll.contentInsets = insets
+        scroll.scrollerInsets = .init()
         scroll.autoresizingMask = [.width, .height]
         let column = NSTableColumn(identifier: .init("item"))
         column.resizingMask = .autoresizingMask
@@ -217,43 +233,72 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         emptyLabel.autoresizingMask = [.width, .minYMargin, .maxYMargin]
         root.addSubview(emptyLabel)
 
-        // 底栏：分隔线 + 条数 + 快捷键提示
-        let line = NSBox(frame: CGRect(x: 0, y: 33, width: w, height: 1))
-        line.boxType = .separator
-        line.autoresizingMask = [.width]
-        root.addSubview(line)
-        let listIcon = NSImageView(image: NSImage(systemSymbolName: "list.bullet.rectangle", accessibilityDescription: nil) ?? NSImage())
-        listIcon.contentTintColor = .secondaryLabelColor
-        listIcon.frame = CGRect(x: 12, y: 8, width: 18, height: 18)
-        listIcon.toolTip = "↩ 粘贴  ⇧↩ 纯文本  ⌘1~9 快速粘贴  空格 预览  ⌘P 收藏  ⌘⌫ 删除"
-        root.addSubview(listIcon)
+        let header = addGlassBar(to: root, height: Self.headerHeight, atTop: true)
+        // 顶栏：固定按钮 | 搜索框 | 设置齿轮
+        pinButton = iconButton("pin", tip: "固定面板（点别处不收起）", action: #selector(togglePinPanel))
+        pinButton.frame = CGRect(x: 10, y: Self.headerHeight - 40, width: 26, height: 26)
+        pinButton.autoresizingMask = [.minYMargin]
+        header.addSubview(pinButton)
+        let gear = iconButton("gearshape", tip: "粘贴板设置", action: #selector(openSettings))
+        gear.frame = CGRect(x: w - 36, y: Self.headerHeight - 40, width: 26, height: 26)
+        gear.autoresizingMask = [.minXMargin, .minYMargin]
+        header.addSubview(gear)
+        search.frame = CGRect(x: 40, y: Self.headerHeight - 40, width: w - 80, height: 26)
+        search.placeholderString = "输入以搜索…"
+        search.delegate = self
+        search.focusRingType = .none
+        search.autoresizingMask = [.width, .minYMargin]
+        header.addSubview(search)
+
+        // 胶囊分类标签
+        tabs.frame.origin = CGPoint(x: 12, y: Self.headerHeight - 76)
+        tabs.autoresizingMask = [.minYMargin]
+        tabs.onSelect = { [weak self] index in
+            self?.filter = ClipFilter(rawValue: index) ?? .all
+            self?.reload(resetSelection: true)
+        }
+        header.addSubview(tabs)
+
+        let footer = addGlassBar(to: root, height: Self.footerHeight, atTop: false)
         countLabel.font = .systemFont(ofSize: 11)
-        countLabel.textColor = .secondaryLabelColor
+        countLabel.textColor = .labelColor
         countLabel.alignment = .center
-        countLabel.frame = CGRect(x: 40, y: 10, width: w - 80, height: 14)
+        countLabel.frame = CGRect(x: 0, y: (Self.footerHeight - 14) / 2, width: w, height: 14)
         countLabel.autoresizingMask = [.width]
-        root.addSubview(countLabel)
-        let hint = NSTextField(labelWithString: "↩ 粘贴 · ⇧↩ 纯文本 · 空格预览")
-        hint.font = .systemFont(ofSize: 10)
-        hint.textColor = .secondaryLabelColor
-        hint.frame = CGRect(x: 36, y: 10, width: w - 80, height: 14)
-        hint.autoresizingMask = [.width]
-        root.addSubview(hint)
-        countLabel.frame = CGRect(x: w - 51, y: 10, width: 43, height: 14)
-        countLabel.autoresizingMask = [.minXMargin]
+        footer.addSubview(countLabel)
     }
 
-    /// 可拉伸的圆角遮罩：四个角固定，中间随面板大小拉伸
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let size = radius * 2 + 1
-        let image = NSImage(size: CGSize(width: size, height: size), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
+    private func addGlassBar(to root: NSView, height: CGFloat, atTop: Bool) -> NSView {
+        let frame = CGRect(x: 0, y: atTop ? root.bounds.height - height : 0,
+                           width: root.bounds.width, height: height)
+        let controls = ClipboardBarContent(frame: CGRect(origin: .zero, size: frame.size))
+        controls.autoresizingMask = [.width, .height]
+        let bar: NSView
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.cornerRadius = 0
+            glass.style = .regular
+            glass.contentView = controls
+            bar = glass
+        } else {
+            bar = blurBar(frame: frame, controls: controls)
         }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
+        #else
+        bar = blurBar(frame: frame, controls: controls)
+        #endif
+        bar.autoresizingMask = [.width, atTop ? .minYMargin : .maxYMargin]
+        root.addSubview(bar)
+        return controls
+    }
+
+    private func blurBar(frame: CGRect, controls: NSView) -> NSView {
+        let effect = NSVisualEffectView(frame: frame)
+        effect.blendingMode = .withinWindow
+        effect.material = .headerView
+        effect.state = .active
+        effect.addSubview(controls)
+        return effect
     }
 
     private func iconButton(_ symbol: String, tip: String, action: Selector) -> NSButton {
@@ -279,30 +324,27 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     @objc private func doubleClicked() {
-        if let item = selectedItem { onPaste?(item, false) }
+        if searchUpdate == nil, let item = selectedItem { onPaste?(item, false) }
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        searchUpdate?.cancel()
-        let update = DispatchWorkItem { [weak self] in
-            self?.searchUpdate = nil
-            self?.reload()
-        }
-        searchUpdate = update
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: update)
+        reload(resetSelection: true)
     }
 
     // MARK: - 键盘
 
     /// 搜索框里的方向键、回车、Esc
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        searchUpdate?.cancel()
-        reload()
         switch selector {
-        case #selector(NSResponder.moveUp(_:)): select(max(0, table.selectedRow - 1))
-        case #selector(NSResponder.moveDown(_:)): select(min(rows.count - 1, table.selectedRow + 1))
+        case #selector(NSResponder.moveUp(_:)):
+            whenReady { $0.select(max(0, $0.table.selectedRow - 1)) }
+        case #selector(NSResponder.moveDown(_:)):
+            whenReady { $0.select(min($0.rows.count - 1, $0.table.selectedRow + 1)) }
         case #selector(NSResponder.insertNewline(_:)):
-            if let item = selectedItem { onPaste?(item, NSEvent.modifierFlags.contains(.shift)) }
+            let plain = NSEvent.modifierFlags.contains(.shift)
+            whenReady { panel in
+                if let item = panel.selectedItem { panel.onPaste?(item, plain) }
+            }
         case #selector(NSResponder.cancelOperation(_:)): hide()
         default: return false
         }
@@ -324,12 +366,21 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     private func handleShortcut(_ event: NSEvent) -> Bool {
-        if searchUpdate != nil { searchUpdate?.cancel(); searchUpdate = nil; reload() }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let char = event.charactersIgnoringModifiers ?? ""
         if flags == .command, let digit = Int(char), (1...9).contains(digit) {
-            if rows.indices.contains(digit - 1) { onPaste?(rows[digit - 1], false) }
+            whenReady { panel in
+                if panel.rows.indices.contains(digit - 1) { panel.onPaste?(panel.rows[digit - 1], false) }
+            }
             return true
+        }
+        if searchUpdate != nil {
+            if flags == .command && (char.lowercased() == "p" || event.keyCode == 51 ||
+                (char.lowercased() == "c" && search.currentEditor()?.selectedRange.length ?? 0 == 0)) {
+                whenReady { _ = $0.handleShortcut(event) }
+                return true
+            }
+            return false
         }
         guard let item = selectedItem else { return false }
         switch (flags, char.lowercased(), event.keyCode) {
@@ -355,7 +406,11 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        ClipCardView(item: rows[row], index: row, store: store, width: tableColumn?.width ?? Self.defaultSize.width)
+        let cell = tableView.makeView(withIdentifier: ClipCardView.reuseID, owner: self) as? ClipCardView
+            ?? ClipCardView(width: tableColumn?.width ?? Self.defaultSize.width)
+        cell.configure(rows[row], store: store)
+        cell.isSelected = row == tableView.selectedRow
+        return cell
     }
 
     /// 不画系统选中底色，选中由卡片描边表示
@@ -387,7 +442,7 @@ extension ClipboardPanel: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let row = table.clickedRow
-        guard rows.indices.contains(row) else { return }
+        guard searchUpdate == nil, rows.indices.contains(row) else { return }
         let item = rows[row]
         func add(_ title: String, enabled: Bool = true, _ action: @escaping () -> Void) {
             let menuItem = ClipMenuItem(title: title, handler: action)
@@ -430,6 +485,8 @@ final class ClipMenuItem: NSMenuItem {
 final class ClipPreviewPanel: NSPanel {
     private let textView = NSTextView()
     private let imageView = NSImageView()
+    private var previewID: UUID?
+    private let richTextQueue = DispatchQueue(label: "xTools.clipboard.preview", qos: .userInitiated)
     private let scroll = NSScrollView()
 
     init() {
@@ -441,6 +498,9 @@ final class ClipPreviewPanel: NSPanel {
         let root = NSVisualEffectView(frame: CGRect(x: 0, y: 0, width: 460, height: 560))
         root.material = .popover
         root.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        root.layer?.cornerRadius = 14
+        root.layer?.masksToBounds = true
         contentView = root
         scroll.frame = root.bounds.insetBy(dx: 12, dy: 12)
         scroll.autoresizingMask = [.width, .height]
@@ -460,6 +520,7 @@ final class ClipPreviewPanel: NSPanel {
     }
 
     func show(_ item: ClipItem, store: ClipStore, beside panel: NSWindow) {
+        previewID = item.id
         imageView.identifier = nil
         let isImage = item.kind == .image
         scroll.isHidden = isImage
@@ -467,11 +528,18 @@ final class ClipPreviewPanel: NSPanel {
         if isImage {
             imageView.image = nil
             if let url = store.imageURL(for: item) { ClipThumbnailLoader.shared.load(url, into: imageView, maxPixels: 1400) }
-        } else if let url = store.rtfURL(for: item), let rich = NSAttributedString(rtf: (try? Data(contentsOf: url)) ?? Data(),
-                                                                                   documentAttributes: nil) {
-            textView.textStorage?.setAttributedString(rich)
         } else {
             textView.string = item.kind == .files ? item.filePaths.joined(separator: "\n") : item.text
+            if let url = store.rtfURL(for: item) {
+                richTextQueue.async { [weak self, id = item.id] in
+                    guard let data = try? Data(contentsOf: url),
+                          let rich = NSAttributedString(rtf: data, documentAttributes: nil) else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.isVisible, self.previewID == id else { return }
+                        self.textView.textStorage?.setAttributedString(rich)
+                    }
+                }
+            }
         }
         // 放在面板右侧，放不下就放左侧
         let screen = panel.screen?.visibleFrame ?? .zero
@@ -483,6 +551,19 @@ final class ClipPreviewPanel: NSPanel {
         setFrame(CGRect(x: x, y: y, width: width, height: height), display: true)
         orderFront(nil)
     }
+}
+
+private final class ClipboardBarContent: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
+/// 使用稳定的列表底色，避免桌面背景与两层玻璃叠加后降低文字对比度。
+private final class ClipboardBackground: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+    }
+    override var mouseDownCanMoveWindow: Bool { true }
 }
 
 /// 始终用浮动滚动条的列表：系统设成“始终显示滚动条”或接了鼠标时，

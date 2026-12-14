@@ -18,14 +18,16 @@ final class CountdownWindow: NSPanel {
 
     /// 倒数 seconds 秒后回调；0 秒直接回调
     func run(seconds: Int, completion: @escaping () -> Void) {
+        cancel()
         guard seconds > 0 else { completion(); return }
         orderFrontRegardless()
-        let start = Date()
+        let start = ProcessInfo.processInfo.systemUptime
         counter.update(remaining: Double(seconds), total: Double(seconds))
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+        let interval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.2 : 1.0 / 30
+        let countdown = Timer(timeInterval: interval, repeats: true) { [weak self] timer in
             Task { @MainActor in
-                guard let self else { timer.invalidate(); return }
-                let remaining = Double(seconds) - Date().timeIntervalSince(start)
+                guard let self, self.timer === timer else { timer.invalidate(); return }
+                let remaining = Double(seconds) - (ProcessInfo.processInfo.systemUptime - start)
                 if remaining <= 0 {
                     timer.invalidate()
                     self.timer = nil
@@ -36,6 +38,8 @@ final class CountdownWindow: NSPanel {
                 }
             }
         }
+        timer = countdown
+        RunLoop.main.add(countdown, forMode: .common)
     }
     func cancel() {
         timer?.invalidate()
@@ -168,6 +172,7 @@ final class RecordingStatusItem {
     private func refresh() {
         let seconds = Int(elapsed)
         let text = message ?? String(format: "%@ %02d:%02d", isPaused ? "❚❚" : "●", seconds / 60, seconds % 60)
+        guard item.button?.attributedTitle.string != text else { return }
         item.button?.attributedTitle = NSAttributedString(string: text, attributes: [
             .foregroundColor: isPaused ? NSColor.systemOrange : NSColor.systemRed,
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),

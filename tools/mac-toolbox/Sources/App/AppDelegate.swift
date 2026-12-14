@@ -20,9 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let modules: [ToolModule] = [
         ScreenshotModule(),
         PinModule(),
-        RecordModule(),
-        OCRModule(),
         ClipboardModule(),
+        OCRModule(),
+        RecordModule(),
         WindowModule(),
         FinderMenuModule(),
     ]
@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         modules.forEach { $0.start(context: context) }
         setupMainMenu()
         setupStatusItem()
-        NotificationCenter.default.addObserver(self, selector: #selector(openSettings), name: .xToolsOpenSettings, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsRequested(_:)), name: .xToolsOpenSettings, object: nil)
         statusItem?.isVisible = !context.settings.bool(GeneralSettingsPage.hideMenuBarIconKey, default: false)
         let updater = UpdateController(settings: context.settings)
         self.updater = updater
@@ -143,6 +143,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// 偏好设置：各模块的页面 + 通用页
     @objc private func openSettings() {
+        showSettings(moduleID: nil)
+    }
+
+    @objc private func settingsRequested(_ notification: Notification) {
+        showSettings(moduleID: (notification.object as? ToolModule)?.id)
+    }
+
+    private func showSettings(moduleID: String?) {
         guard let context else { return }
         if settingsWindow == nil {
             let general = GeneralSettingsPage.make(
@@ -152,9 +160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 onCheckUpdates: { [weak self] in self?.updater?.checkNow() },
                 onCheckPermissions: { [weak self] in self?.checkPermissions() },
                 onResetAll: { [weak self] in self?.resetAllSettings() })
-            settingsWindow = SettingsWindowController(pages: [general] + modules.flatMap { $0.settingsPages() })
+            settingsWindow = SettingsWindowController(general: general, modules: modules)
         }
-        settingsWindow?.show()
+        settingsWindow?.show(moduleID: moduleID)
     }
 
     /// 初始化：清掉全部设置，各模块重新读取，并重开设置窗口显示默认值

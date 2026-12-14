@@ -59,41 +59,15 @@ public enum PinImageOps {
         return context.makeImage()
     }
 
-    /// 贴图显示用的图片：先切圆角，再在四周留 6 点画光晕（同 iShot 的 addRoundImgae + resizeImage:scale:addShadowWithColor:）
-    /// - glow: 光晕颜色，nil 表示不画（仍保留留边，窗口大小不变）
-    public static func decorated(_ image: CGImage, pixelScale: CGFloat, cornerRadius: CGFloat,
-                                 glow: CGColor?) -> CGImage? {
-        let w = image.width, h = image.height
-        let pad = Int(PinRules.glowPadding * pixelScale)
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let rounded = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let canvas = CGContext(data: nil, width: w + pad * 2, height: h + pad * 2, bitsPerComponent: 8,
-                                     bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-
-        // 1. 圆角：按圆角路径裁剪后画原图
-        let radius = min(cornerRadius * pixelScale, CGFloat(min(w, h)) / 2)
-        rounded.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h),
-                               cornerWidth: radius, cornerHeight: radius, transform: nil))
-        rounded.clip()
-        rounded.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        guard let roundedImage = rounded.makeImage() else { return nil }
-
-        // 2. 光晕：带阴影画到留边的画布中间，阴影不偏移、模糊 9 点
-        if let glow {
-            canvas.setShadow(offset: .zero, blur: PinRules.glowBlur * pixelScale, color: glow)
-        }
-        canvas.draw(roundedImage, in: CGRect(x: pad, y: pad, width: w, height: h))
-        return canvas.makeImage()
-    }
-
-    /// 以 anchor（窗口内的点）为不动点缩放窗口：滚轮缩放时鼠标下的内容保持不动
-    public static func zoomedFrame(_ frame: CGRect, from oldScale: CGFloat, to newScale: CGFloat,
-                                   anchor: CGPoint) -> CGRect {
-        let ratio = newScale / oldScale
-        let size = CGSize(width: frame.width * ratio, height: frame.height * ratio)
-        let origin = CGPoint(x: frame.minX + anchor.x * (1 - ratio), y: frame.minY + anchor.y * (1 - ratio))
-        return CGRect(origin: origin, size: size)
+    /// 根据原图计算目标大小，避免连续滚轮操作累积窗口取整误差。
+    public static func zoomedFrame(_ frame: CGRect, baseSize: CGSize, to scale: Int, anchor: CGPoint) -> CGRect {
+        let pad = PinRules.shadowInset
+        let content = frame.insetBy(dx: pad, dy: pad)
+        guard content.width > 0, content.height > 0 else { return frame }
+        let width = max(1, (baseSize.width * CGFloat(scale) / 100).rounded())
+        let height = max(1, (baseSize.height * CGFloat(scale) / 100).rounded())
+        let x = content.minX + (anchor.x - pad) * (1 - width / content.width)
+        let y = content.minY + (anchor.y - pad) * (1 - height / content.height)
+        return PinRules.windowFrame(forContent: CGRect(x: x.rounded(), y: y.rounded(), width: width, height: height))
     }
 }

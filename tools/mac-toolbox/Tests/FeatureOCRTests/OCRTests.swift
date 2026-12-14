@@ -50,3 +50,9 @@ struct TextRecognizerTests {
         #expect(TextRecognizer.englishSymbols("你好，世界！（测试）") == "你好,世界!(测试)")
     }
 }
+
+struct OCRSettingsShortcutTests {
+    @Test func 默认快捷键() {
+        #expect(OCRSettings.defaultHotkey.displayName == "F8")
+    }
+}

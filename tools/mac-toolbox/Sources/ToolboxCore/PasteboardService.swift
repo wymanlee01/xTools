@@ -9,6 +9,16 @@ public final class PasteboardService {
     /// 自定义类型：记录是哪个模块写入的
     nonisolated public static let sourceType = NSPasteboard.PasteboardType("io.github.wymanlee01.xtools.source")
 
+    /// 只标记 xTools 导出时额外添加的像素，其他应用仍读完整 PNG。
+    nonisolated public static let shadowInsetType = NSPasteboard.PasteboardType("io.github.wymanlee01.xtools.shadow-inset")
+
+    nonisolated public static func pinContent(_ image: CGImage, shadowInset: Int?) -> CGImage {
+        guard let pad = shadowInset, pad > 0, pad <= (image.width - 1) / 2,
+              pad <= (image.height - 1) / 2 else { return image }
+        return image.cropping(to: CGRect(x: pad, y: pad, width: image.width - 2 * pad,
+                                         height: image.height - 2 * pad)) ?? image
+    }
+
     private let pasteboard: NSPasteboard
 
     public init(pasteboard: NSPasteboard = .general) {
@@ -36,12 +46,34 @@ public final class PasteboardService {
 
     public var changeCount: Int { pasteboard.changeCount }
 
+    /// 同一次系统剪贴板修订期间，只有最后发起的异步复制可以提交。
+    public struct WriteRequest: Sendable {
+        fileprivate let id: UUID
+        fileprivate let revision: Int
+    }
+    private var latestRequest = UUID()
+
+    public func beginWrite() -> WriteRequest {
+        latestRequest = UUID()
+        return WriteRequest(id: latestRequest, revision: changeCount)
+    }
+
+    public func isCurrent(_ request: WriteRequest) -> Bool {
+        request.id == latestRequest && request.revision == changeCount
+    }
+
+    public func write(png: Data, source: String, request: WriteRequest, shadowInset: Int = 0) -> Bool {
+        guard isCurrent(request) else { return false }
+        return write(png: png, source: source, shadowInset: shadowInset)
+    }
+
     /// 后台编码期间用户复制过别的内容时，放弃旧截图，避免覆盖新内容。
     @discardableResult
-    public func write(png: Data, source: String, ifUnchangedSince revision: Int? = nil) -> Bool {
+    public func write(png: Data, source: String, ifUnchangedSince revision: Int? = nil, shadowInset: Int = 0) -> Bool {
         if let revision, pasteboard.changeCount != revision { return false }
         let item = NSPasteboardItem()
         item.setData(png, forType: .png)
+        if shadowInset > 0 { item.setString(String(shadowInset), forType: Self.shadowInsetType) }
         item.setString(source, forType: Self.sourceType)
         pasteboard.clearContents()
         return pasteboard.writeObjects([item])
@@ -60,10 +92,11 @@ public final class PasteboardService {
     }
 
     /// 写入任意内容（粘贴板历史回写时用），并打上来源标记
-    public func write(_ items: [NSPasteboardItem], source: String) {
+    @discardableResult
+    public func write(_ items: [NSPasteboardItem], source: String) -> Bool {
         pasteboard.clearContents()
         items.first?.setString(source, forType: Self.sourceType)
-        pasteboard.writeObjects(items)
+        return pasteboard.writeObjects(items)
     }
 
     // MARK: - 变化监听

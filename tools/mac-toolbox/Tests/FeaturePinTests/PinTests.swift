@@ -31,15 +31,16 @@ struct PinRulesTests {
 
     @Test func 超大图片初始缩小到屏幕90以内() {
         #expect(PinRules.initialScale(imageSize: CGSize(width: 400, height: 300), screenSize: CGSize(width: 1440, height: 900)) == 100)
-        #expect(PinRules.initialScale(imageSize: CGSize(width: 2880, height: 900), screenSize: CGSize(width: 1440, height: 900)) == 45)
+        #expect(PinRules.initialScale(imageSize: CGSize(width: 2880, height: 900), screenSize: CGSize(width: 1440, height: 900)) == 44)
     }
 
     @Test func 以鼠标位置为中心缩放() {
-        // 窗口 (100,100) 大小 200×100，鼠标在窗口内 (50,50)，放大到 200%
-        let frame = PinImageOps.zoomedFrame(CGRect(x: 100, y: 100, width: 200, height: 100), from: 100, to: 200,
-                                            anchor: CGPoint(x: 50, y: 50))
-        #expect(frame == CGRect(x: 50, y: 50, width: 400, height: 200))
-        // 鼠标下的点（屏幕坐标 150,150）缩放前后不动：新窗口里对应 (100,100)，即 50+100
+        let original = CGRect(x: 100, y: 100, width: 222, height: 122)
+        let base = CGSize(width: 200, height: 100)
+        let frame = PinImageOps.zoomedFrame(original, baseSize: base, to: 200, anchor: CGPoint(x: 61, y: 61))
+        #expect(frame == CGRect(x: 50, y: 50, width: 422, height: 222))
+        let restored = PinImageOps.zoomedFrame(frame, baseSize: base, to: 100, anchor: CGPoint(x: 111, y: 111))
+        #expect(restored == original)
     }
 }
 
@@ -98,54 +99,10 @@ struct PinImageOpsTests {
     }
 }
 
-struct PinGlowTests {
-    /// 20×20 像素的白图
-    func makeWhite() -> CGImage {
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let context = CGContext(data: nil, width: 20, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
-        return context.makeImage()!
-    }
-
-    /// 读一个像素的 RGBA（原点左上）
-    func rgba(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: 4)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        bytes.withUnsafeMutableBytes { buffer in
-            let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                    space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.draw(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        return bytes
-    }
-
-    @Test func 四周各留6点() throws {
-        // 1 倍图：留边 6 像素
-        let image = try #require(PinImageOps.decorated(makeWhite(), pixelScale: 1, cornerRadius: 0, glow: nil))
-        #expect(image.width == 32 && image.height == 32)
-        #expect(rgba(image, 16, 16) == [255, 255, 255, 255])  // 中间是原图
-        #expect(rgba(image, 2, 16)[3] == 0)                   // 不画光晕时留边透明
-    }
-
-    @Test func 选中时留边里是蓝色光晕() throws {
-        let image = try #require(PinImageOps.decorated(makeWhite(), pixelScale: 1, cornerRadius: 0,
-                                                       glow: PinRules.activeGlow))
-        let edge = rgba(image, 4, 16)  // 紧贴图片左边的留边
-        #expect(edge[3] > 0)            // 有光晕
-        #expect(edge[2] > edge[0])      // 偏蓝
-    }
-
-    @Test func 圆角会切掉四角() throws {
-        let image = try #require(PinImageOps.decorated(makeWhite(), pixelScale: 1, cornerRadius: 8, glow: nil))
-        #expect(rgba(image, 6, 6)[3] == 0)        // 原图左上角已被切掉
-        #expect(rgba(image, 16, 6)[3] == 255)     // 上边中间还在
-    }
-
-    @Test func 贴回原位时窗口比选区四周大6点() {
+struct PinShadowTests {
+    @Test func 贴回原位时窗口比选区四周大11点() {
         #expect(PinRules.windowFrame(forContent: CGRect(x: 100, y: 100, width: 50, height: 40))
-                == CGRect(x: 94, y: 94, width: 62, height: 52))
+                == CGRect(x: 89, y: 89, width: 72, height: 62))
     }
 }
 
@@ -195,7 +152,71 @@ struct PinSettingsTests {
         #expect(settings.showsControls && settings.doubleClickClose && !settings.pinnedToOneSpace)
         #expect(settings.cornerRadius == 8)
         #expect(settings.defaultOpacity == 1)
-        #expect(settings.pasteHotkey?.displayName == "F3")
-        #expect(settings.toggleHotkey?.displayName == "⇧F3")
+        #expect(settings.pasteHotkey?.displayName == "F6")
+        #expect(settings.toggleHotkey?.displayName == "⇧F6")
+    }
+}
+
+@MainActor
+struct PinLayerTests {
+    @Test func 新复制的截图贴回时去除导出阴影并保留倍率() throws {
+        let board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let service = PasteboardService(pasteboard: board)
+        let context = try #require(CGContext(data: nil, width: 472, height: 272, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let png = try #require(PasteboardService.encodePNG(image, pixelScale: 2))
+        #expect(service.write(png: png, source: "screenshot", request: service.beginWrite(), shadowInset: 36))
+        let (content, scale) = try #require(PinManager.image(from: board))
+        #expect(content.width == 400 && content.height == 200)
+        #expect(abs(scale - 2) < 0.01)
+        #expect(board.data(forType: .png) == png)
+    }
+
+    @Test func 不裁剪未标记和非法留边的图片() throws {
+        let context = try #require(CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        for inset in [nil, -1, 0, 4, Int.max] {
+            #expect(PasteboardService.pinContent(image, shadowInset: inset) === image)
+        }
+    }
+
+
+    @Test func Retina贴图切换焦点和缩放不会更换原图() throws {
+        let context = try #require(CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let view = PinView(frame: CGRect(x: 0, y: 0, width: 222, height: 122), image: image, pixelScale: 2)
+        view.setDecoration(radius: 8, shadow: PinRules.activeShadow)
+        view.layoutSubtreeIfNeeded()
+        let outline = try #require(view.layer?.sublayers?.first { $0.shadowPath != nil })
+        let content = try #require(outline.sublayers?.first)
+        #expect(content.frame == CGRect(x: 0, y: 0, width: 200, height: 100))
+        #expect((content.contents as AnyObject?) === image)
+        #expect(outline.shadowOpacity == 1)
+        #expect(outline.shadowRadius == 3.6)
+        #expect(outline.shadowOffset == .zero)
+        #expect(outline.shadowPath?.boundingBox == outline.bounds.insetBy(dx: -1, dy: -1))
+        #expect(outline.frame == view.bounds.insetBy(dx: 11, dy: 11))
+        #expect(outline.shadowColor == PinRules.activeShadow)
+        view.setFrameSize(CGSize(width: 422, height: 222))
+        view.setDecoration(radius: 8, shadow: PinRules.inactiveShadow)
+        view.layoutSubtreeIfNeeded()
+        #expect(outline.shadowOpacity == 1)
+        #expect(outline.shadowRadius == 3.6)
+        #expect(outline.shadowOffset == .zero)
+        #expect(outline.shadowPath?.boundingBox == outline.bounds.insetBy(dx: -1, dy: -1))
+        #expect(outline.frame == view.bounds.insetBy(dx: 11, dy: 11))
+        #expect(outline.shadowColor == PinRules.inactiveShadow)
+        #expect(outline.borderWidth == 0)
+        view.setDecoration(radius: 8, shadow: nil)
+        view.layoutSubtreeIfNeeded()
+        #expect(content.frame == CGRect(x: 0, y: 0, width: 400, height: 200))
+        #expect(outline.shadowOpacity == 0)
+        #expect(outline.borderWidth == 0)
+        #expect(content.cornerRadius == 16)
+        #expect((content.contents as AnyObject?) === image)
     }
 }

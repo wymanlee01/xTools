@@ -36,6 +36,7 @@ public enum ClipCapture {
         var text: String = ""
         var paths: [String] = []
         var png: Data?
+        var shadowInset: Int?
         var tiff: Data?
         var rtf: Data?
         var origin: String?
@@ -59,6 +60,7 @@ public enum ClipCapture {
             guard options.recordImages else { return nil }
             value.kind = .image
             value.png = board.data(forType: .png)
+            value.shadowInset = board.string(forType: PasteboardService.shadowInsetType).flatMap(Int.init)
             // PNG 通常已包含所有数据；只有无效时才需要 TIFF 兜底。
             let pngSource = value.png.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
             if pngSource == nil || CGImageSourceGetType(pngSource!) as String? != UTType.png.identifier ||
@@ -95,6 +97,7 @@ public enum ClipCapture {
                CGImageSourceGetType(input) as String? == UTType.png.identifier,
                CGImageSourceCopyPropertiesAtIndex(input, 0, nil) != nil {
                 png = data
+                item.shadowInset = value.shadowInset
                 source = input
             } else {
                 guard let data = value.tiff, let input = CGImageSourceCreateWithData(data as CFData, nil),
@@ -143,6 +146,9 @@ public enum ClipCapture {
             guard let file = item.imageFile,
                   let png = try? Data(contentsOf: directories.images.appendingPathComponent(file)) else { return [] }
             var data = [NSPasteboard.PasteboardType.png.rawValue: png]
+            if let inset = item.shadowInset {
+                data[PasteboardService.shadowInsetType.rawValue] = Data(String(inset).utf8)
+            }
             if let source = CGImageSourceCreateWithData(png as CFData, nil),
                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
                 let tiff = NSMutableData()

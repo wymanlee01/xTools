@@ -33,12 +33,16 @@ public struct Hotkey: Hashable, Sendable {
         return text + Hotkey.keyName(for: Int(keyCode))
     }
 
+    // Carbon 的功能键码不连续，显示名称和菜单键值共用同一顺序。
+    private static let functionKeys = [
+        kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+        kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
+    ]
+
     /// 键码转键名：功能键、特殊键查表，其余按当前键盘布局转成字符
     static func keyName(for keyCode: Int) -> String {
+        if let index = functionKeys.firstIndex(of: keyCode) { return "F\(index + 1)" }
         let special: [Int: String] = [
-            kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
-            kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
-            kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18",
             kVK_Space: "空格", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
             kVK_Escape: "⎋", kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
             kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
@@ -73,7 +77,9 @@ public struct Hotkey: Hashable, Sendable {
     /// 再配合 modifiers 设 keyEquivalentModifierMask；转不了的按键返回 nil
     public var menuKeyEquivalent: String? {
         func function(_ key: Int) -> String { String(Character(UnicodeScalar(UInt16(key))!)) }
-        let fKeys = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10, kVK_F11, kVK_F12]
+        if let index = Self.functionKeys.firstIndex(of: Int(keyCode)) {
+            return function(NSF1FunctionKey + index)
+        }
         switch Int(keyCode) {
         case kVK_LeftArrow: return function(NSLeftArrowFunctionKey)
         case kVK_RightArrow: return function(NSRightArrowFunctionKey)
@@ -85,7 +91,6 @@ public struct Hotkey: Hashable, Sendable {
         case kVK_Escape: return "\u{1b}"
         case kVK_Tab: return "\t"
         case kVK_Space: return " "
-        case let key where fKeys.contains(key): return function(NSF1FunctionKey + fKeys.firstIndex(of: key)!)
         default:
             let name = Hotkey.keyName(for: Int(keyCode))
             return name.count == 1 && name != "?" ? name.lowercased() : nil

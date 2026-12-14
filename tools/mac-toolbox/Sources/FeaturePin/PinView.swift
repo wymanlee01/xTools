@@ -2,14 +2,18 @@ import AppKit
 
 /// 贴图内容视图：显示图片（圆角 + 四周光晕，选中时蓝色）+ 鼠标移入时显示的控件
 /// 控件布局取自 iShot（视图原点在左下，h 为高度）：
-/// - 左上关闭按钮 20×20，位于 (8, h − 28)；右上帮助按钮 20×20
+/// - 左上关闭按钮 20×20，右上帮助按钮 20×20
 /// - 顶部居中透明度滑块 100×20，宽 ≥ 160 且高 ≥ 60 时才显示；下方一行“透明度”
 /// - 底部居中缩放百分比，缩放时短暂显示
 final class PinView: NSView {
     /// 事件交给 PinController 处理
     weak var controller: PinController?
 
+    private let shadowLayer = CALayer()
     private let imageLayer = CALayer()
+    private let pixelScale: CGFloat
+    private var imageWidth: CGFloat
+    private var radius: CGFloat = 0
     private let closeButton = PinControlButton(kind: .close)
     private let helpButton = PinControlButton(kind: .help)
     private let opacitySlider = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: nil)
@@ -19,13 +23,19 @@ final class PinView: NSView {
     private var hoverArea: NSTrackingArea?
     private var mouseInside = false
 
-    /// image 是已经切好圆角、画好光晕的显示图
-    init(frame: CGRect, image: CGImage) {
+    /// 用独立图层绘制阴影，切换焦点时不用重新生成位图。
+    init(frame: CGRect, image: CGImage, pixelScale: CGFloat) {
+        self.pixelScale = pixelScale
+        imageWidth = CGFloat(image.width)
         super.init(frame: frame)
         wantsLayer = true
         imageLayer.contents = image
         imageLayer.contentsGravity = .resize
-        layer?.addSublayer(imageLayer)
+        imageLayer.masksToBounds = true
+        shadowLayer.shadowOffset = .zero
+        shadowLayer.shadowRadius = PinRules.shadowRadius
+        shadowLayer.addSublayer(imageLayer)
+        layer?.addSublayer(shadowLayer)
 
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
@@ -47,11 +57,29 @@ final class PinView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     func setImage(_ image: CGImage) {
+        imageWidth = CGFloat(image.width)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         imageLayer.contents = image
+        CATransaction.commit()
+        needsLayout = true
+    }
+
+    func setDecoration(radius: CGFloat, shadow: CGColor?) {
+        self.radius = radius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shadowLayer.shadowColor = shadow
+        shadowLayer.shadowOpacity = shadow == nil ? 0 : 1
+        CATransaction.commit()
+        needsLayout = true
     }
 
     func setOpacity(_ value: CGFloat) {
-        imageLayer.opacity = Float(value)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shadowLayer.opacity = Float(value)
+        CATransaction.commit()
         opacitySlider.doubleValue = Double(value * 100)
     }
 
@@ -71,17 +99,30 @@ final class PinView: NSView {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        imageLayer.frame = bounds
+        if imageWidth > 0 {
+            let inset = PinRules.shadowInset
+            shadowLayer.frame = bounds.insetBy(dx: inset, dy: inset)
+            imageLayer.frame = shadowLayer.bounds
+            let zoom = imageLayer.bounds.width / (imageWidth / pixelScale)
+            let r = min(radius * zoom, min(imageLayer.bounds.width, imageLayer.bounds.height) / 2)
+            imageLayer.cornerRadius = r
+            let spread = PinRules.shadowSpread
+            let shadowBounds = shadowLayer.bounds.insetBy(dx: -spread, dy: -spread)
+            let shadowCorner = r > 0 ? r + spread : 0
+            shadowLayer.shadowPath = CGPath(roundedRect: shadowBounds, cornerWidth: shadowCorner,
+                                             cornerHeight: shadowCorner, transform: nil)
+        }
         CATransaction.commit()
 
         let w = bounds.width, h = bounds.height
-        closeButton.frame = CGRect(x: 8, y: h - 28, width: 20, height: 20)
-        helpButton.frame = CGRect(x: w - 28, y: h - 28, width: 20, height: 20)
-        opacitySlider.frame = CGRect(x: w / 2 - 50, y: h - 28, width: 100, height: 20)
+        let margin = PinRules.shadowInset + 6
+        closeButton.frame = CGRect(x: margin, y: h - margin - 20, width: 20, height: 20)
+        helpButton.frame = CGRect(x: w - margin - 20, y: h - margin - 20, width: 20, height: 20)
+        opacitySlider.frame = CGRect(x: w / 2 - 50, y: h - margin - 20, width: 100, height: 20)
         opacityLabel.stringValue = "透明度"
         opacityLabel.sizeToFit()
-        opacityLabel.frame.origin = CGPoint(x: w / 2 - opacityLabel.frame.width / 2, y: h - 48)
-        scaleLabel.frame.origin = CGPoint(x: w / 2 - scaleLabel.frame.width / 2, y: 6)
+        opacityLabel.frame.origin = CGPoint(x: w / 2 - opacityLabel.frame.width / 2, y: h - margin - 40)
+        scaleLabel.frame.origin = CGPoint(x: w / 2 - scaleLabel.frame.width / 2, y: margin)
         refreshControls()
     }
 
@@ -114,7 +155,7 @@ final class PinView: NSView {
         let show = mouseInside && (controller?.showsControls ?? true)
         closeButton.isHidden = !show
         helpButton.isHidden = !show
-        let roomy = bounds.width >= 160 && bounds.height >= 60
+        let roomy = imageLayer.bounds.width >= 160 && imageLayer.bounds.height >= 60
         opacitySlider.isHidden = !(show && roomy)
         opacityLabel.isHidden = !(show && roomy)
     }

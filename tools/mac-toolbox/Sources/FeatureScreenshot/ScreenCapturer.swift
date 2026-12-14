@@ -16,22 +16,37 @@ struct VisibleWindow {
 }
 
 enum ScreenCapturer {
-    /// 截取所有屏幕的完整画面
+    private enum CaptureError: Error { case noDisplay }
+
+    /// 只截取指定屏幕，未指定时冻结所有屏幕。
     @MainActor
-    static func captureAllScreens(showsCursor: Bool = false) async throws -> [FrozenScreen] {
+    static func captureScreens(showsCursor: Bool = false, displayID: CGDirectDisplayID? = nil) async throws -> [FrozenScreen] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        var result: [FrozenScreen] = []
-        for display in content.displays {
-            guard let screen = NSScreen.screens.first(where: { $0.displayID == display.displayID }) else { continue }
-            let config = SCStreamConfiguration()
-            config.width = Int(screen.frame.width * screen.backingScaleFactor)
-            config.height = Int(screen.frame.height * screen.backingScaleFactor)
-            config.showsCursor = showsCursor
-            let filter = SCContentFilter(display: display, excludingWindows: [])
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            result.append(FrozenScreen(screen: screen, image: image))
+        let screens = NSScreen.screens
+        let targets = content.displays.compactMap { display -> (SCDisplay, NSScreen)? in
+            guard displayID == nil || displayID == display.displayID,
+                  let screen = screens.first(where: { $0.displayID == display.displayID }) else { return nil }
+            return (display, screen)
         }
-        return result
+        guard !targets.isEmpty else { throw CaptureError.noDisplay }
+        // 同时提交截图请求，全部成功后按原顺序展示遮罩。
+        return try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
+            for (index, target) in targets.enumerated() {
+                let (display, screen) = target
+                let config = SCStreamConfiguration()
+                config.width = Int(screen.frame.width * screen.backingScaleFactor)
+                config.height = Int(screen.frame.height * screen.backingScaleFactor)
+                config.showsCursor = showsCursor
+                let filter = SCContentFilter(display: display, excludingWindows: [])
+                group.addTask {
+                    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+                    return (index, image)
+                }
+            }
+            var images: [(Int, CGImage)] = []
+            for try await result in group { images.append(result) }
+            return images.sorted { $0.0 < $1.0 }.map { FrozenScreen(screen: targets[$0.0].1, image: $0.1) }
+        }
     }
 
     /// 当前屏幕上的普通窗口，按从前到后排序（命中测试取第一个）

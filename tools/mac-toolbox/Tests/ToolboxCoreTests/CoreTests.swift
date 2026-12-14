@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct PasteboardImageTests {
+    @Test func 多模块并发复制时最后发起的请求优先() {
+        let board = NSPasteboard(name: .init("xtools.tests.\(UUID())"))
+        defer { board.releaseGlobally() }
+        let service = PasteboardService(pasteboard: board)
+        let first = service.beginWrite()
+        let last = service.beginWrite()
+        #expect(!service.write(png: Data([1]), source: "pin", request: first))
+        #expect(service.write(png: Data([2]), source: "screenshot", request: last))
+        #expect(!service.isCurrent(last))
+        #expect(board.data(forType: .png) == Data([2]))
+    }
+
     @Test func 后台图片完成时不覆盖后来复制的内容() throws {
         let board = NSPasteboard(name: .init("xtools.tests.\(UUID().uuidString)"))
         defer { board.releaseGlobally() }

@@ -31,7 +31,7 @@ enum DoubleClickAction: Int, CaseIterable {
 struct ScreenshotSettings {
     let store: SettingsStore
 
-    static let defaultHotkey = Hotkey(keyCode: kVK_F1, modifiers: [])
+    static let defaultHotkey = Hotkey(keyCode: kVK_F5, modifiers: [])
     static let modifierKeys = ["Option", "Command", "Control"]
 
     // 快捷键与效果
@@ -135,9 +135,25 @@ enum ScreenshotOutput {
 
     /// 按设置导出文件数据：普通质量缩到 1 倍；转换到 sRGB 颜色描述；按格式编码
     static func encode(_ image: CGImage, pixelScale: CGFloat, settings: ScreenshotSettings) -> Data? {
+        encode(image, pixelScale: pixelScale, settings: Encoding(settings))
+    }
+
+    struct Encoding {
+        let format: ImageFormat
+        let normalQuality: Bool
+        let genericRGB: Bool
+
+        init(_ settings: ScreenshotSettings) {
+            format = settings.format.isSupported ? settings.format : .png
+            normalQuality = settings.normalQuality
+            genericRGB = settings.genericRGB
+        }
+    }
+
+    static func encode(_ image: CGImage, pixelScale: CGFloat, settings: Encoding) -> Data? {
         var output = image
         if settings.normalQuality, pixelScale > 1, let scaled = resize(image, by: 1 / pixelScale) { output = scaled }
-        if settings.genericRGB, let converted = resize(output, by: 1) { output = converted }
+        else if settings.genericRGB, let converted = resize(output, by: 1) { output = converted }
 
         let format = settings.format.isSupported ? settings.format : .png
         if format == .pdf { return pdfData(output, pointScale: settings.normalQuality ? 1 : pixelScale) }

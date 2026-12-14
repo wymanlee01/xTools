@@ -5,10 +5,18 @@ import ToolboxCore
 @MainActor
 final class SettingsWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate {
     private let pages: [SettingsPageInfo]
+    private var moduleRows: [String: Int] = [:]
     private let table = NSTableView()
     private let content = NSView(frame: CGRect(x: 176, y: 0, width: 644, height: 640))
 
-    init(pages: [SettingsPageInfo]) {
+    init(general: SettingsPageInfo, modules: [ToolModule]) {
+        var pages = [general]
+        for module in modules {
+            let entries = module.settingsPages()
+            guard !entries.isEmpty else { continue }
+            moduleRows[module.id] = pages.count
+            pages.append(contentsOf: entries)
+        }
         self.pages = pages
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 640),
                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -19,10 +27,18 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         window.center()
         super.init(window: window)
         buildLayout()
-        if !pages.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
     }
     required init?(coder: NSCoder) { fatalError() }
-    func show() { NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
+
+    func show(moduleID: String?) {
+        let row = moduleID.flatMap { moduleRows[$0] } ?? max(0, table.selectedRow)
+        if table.selectedRow != row {
+            table.selectRowIndexes([row], byExtendingSelection: false)
+        }
+        table.scrollRowToVisible(row)
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
 
     private func buildLayout() {
         guard let root = window?.contentView else { return }

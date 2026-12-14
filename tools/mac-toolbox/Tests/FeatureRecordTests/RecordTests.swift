@@ -46,7 +46,7 @@ struct RecordSettingsTests {
         #expect(settings.countdown == 3)
         #expect(settings.showsCursor && settings.showsClicks)
         #expect(settings.saveMethod == 0 && settings.finishAction == 0)
-        #expect(settings.toggleHotkey?.displayName == "F5")
-        #expect(settings.pauseHotkey?.displayName == "⇧F5")
+        #expect(settings.toggleHotkey?.displayName == "F9")
+        #expect(settings.pauseHotkey?.displayName == "⇧F9")
     }
 }

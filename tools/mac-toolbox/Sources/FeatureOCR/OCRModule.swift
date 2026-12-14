@@ -21,7 +21,7 @@ public final class OCRModule: ToolModule, OCRService {
     public init() {}
 
     public func menuItems() -> [NSMenuItem] {
-        let item = NSMenuItem(title: recognition == nil ? "识别屏幕文字" : "取消文字识别", action: #selector(menuAction), keyEquivalent: "")
+        let item = NSMenuItem(title: recognition == nil ? "识别文字" : "取消文字识别", action: #selector(menuAction), keyEquivalent: "")
         item.target = self
         item.image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: nil)
         if recognition == nil { item.setHotkey(settings?.hotkey) }
@@ -86,13 +86,14 @@ public final class OCRModule: ToolModule, OCRService {
     // MARK: - OCRService
 
     public func recognize(image: CGImage, frame: CGRect?) {
-        guard let settings, context?.pasteboard != nil else { return }
+        guard let settings, let board = context?.pasteboard else { return }
         cancelRecognition()
         let token = recognitionID
         let cancellation = RecognitionCancellation()
         self.cancellation = cancellation
         if let frame { lastFrame = frame }
         let showWindow = !settings.copyWithoutWindow
+        let request = settings.alwaysCopy || !showWindow ? board.beginWrite() : nil
         if showWindow {
             if window == nil, let pasteboard = context?.pasteboard {
                 window = OCRWindowController(settings: settings, pasteboard: pasteboard)
@@ -111,7 +112,7 @@ public final class OCRModule: ToolModule, OCRService {
                 self.timeout = nil
                 self.recognition = nil
                 self.cancellation = nil
-                self.deliver(text, showWindow: showWindow)
+                self.deliver(text, showWindow: showWindow, request: request)
             }
         }
         timeout = Task { [weak self] in
@@ -133,15 +134,25 @@ public final class OCRModule: ToolModule, OCRService {
         timeout = nil
     }
 
-    private func deliver(_ text: String, showWindow: Bool) {
+    private func deliver(_ text: String, showWindow: Bool, request: PasteboardService.WriteRequest?) {
         guard let settings else { return }
         var output = settings.joinLines ? TextRecognizer.joinLines(text) : text
         if settings.englishSymbols { output = TextRecognizer.englishSymbols(output) }
-        if settings.alwaysCopy || !showWindow { context?.pasteboard.write(string: output, source: id) }
+        var copied = false
+        if !output.isEmpty, let request, let board = context?.pasteboard, board.isCurrent(request) {
+            board.write(string: output, source: id)
+            copied = true
+        }
         if showWindow {
             window?.show(text)
+        } else if text.isEmpty {
+            HUD.show("没有识别到文字")
+        } else if copied {
+            HUD.show("识别结果已复制到剪贴板")
         } else {
-            HUD.show(text.isEmpty ? "没有识别到文字" : "识别结果已复制到剪切板")
+            HUD.show("剪贴板已有新内容", actionTitle: "复制识别结果") { [weak self] in
+                self?.context?.pasteboard.write(string: output, source: "ocr")
+            }
         }
     }
 }

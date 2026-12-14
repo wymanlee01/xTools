@@ -26,7 +26,7 @@ struct WindowSettings {
 
 /// 分屏模块：快捷键或托盘子菜单把当前窗口放到半屏、四分之一等位置；可恢复、可换屏
 @MainActor
-public final class WindowModule: ToolModule {
+public final class WindowModule: NSObject, ToolModule, NSMenuDelegate {
     public let id = "window"
     public let title = "分屏"
     /// 移动其他应用的窗口需要辅助功能权限
@@ -36,7 +36,7 @@ public final class WindowModule: ToolModule {
     private var settings: WindowSettings?
     private let memory = RestoreMemory()
 
-    public init() {}
+    public override init() { super.init() }
 
     /// 托盘菜单只加一项“窗口分屏”，全部动作放在子菜单里：
     /// 每项前面有示意图标、右侧是快捷键；用不了的项变灰（只有一块屏幕时的换显示器、已经在那个位置的布局、没有可还原的位置）；
@@ -44,6 +44,16 @@ public final class WindowModule: ToolModule {
     public func menuItems() -> [NSMenuItem] {
         let submenu = NSMenu()
         submenu.autoenablesItems = false
+        submenu.delegate = self
+        let root = NSMenuItem(title: "窗口分屏", action: nil, keyEquivalent: "")
+        // 和托盘菜单其他项一样用系统图标（子菜单里才用示意图）
+        root.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: nil)
+        root.submenu = submenu
+        return [root]
+    }
+
+    public func menuNeedsUpdate(_ submenu: NSMenu) {
+        submenu.removeAllItems()
         let state = MenuState(memory: memory, gap: settings?.gap ?? 0, ignoredApps: settings?.ignoredApps ?? [])
         let groups: [[WindowAction]] = [
             [.leftHalf, .rightHalf, .topHalf, .bottomHalf],
@@ -72,11 +82,6 @@ public final class WindowModule: ToolModule {
             ignore.state = state.ignored ? .on : .off
             submenu.addItem(ignore)
         }
-        let root = NSMenuItem(title: "窗口分屏", action: nil, keyEquivalent: "")
-        // 和托盘菜单其他项一样用系统图标（子菜单里才用示意图）
-        root.image = NSImage(systemSymbolName: "rectangle.split.2x1", accessibilityDescription: nil)
-        root.submenu = submenu
-        return [root]
     }
 
     /// 打开菜单时当前窗口的情况，用来决定哪些项变灰

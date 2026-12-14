@@ -6,9 +6,9 @@ import ToolboxCore
 struct PinSettings {
     let store: SettingsStore
 
-    /// 默认 F3 贴剪贴板、⇧F3 隐藏/显示全部（iShot 用 ⌥S、⌥H，这里避开）
-    static let defaultPasteHotkey = Hotkey(keyCode: kVK_F3, modifiers: [])
-    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F3, modifiers: [.shift])
+    /// 默认 F6 贴剪贴板、⇧F6 隐藏/显示全部（iShot 用 ⌥S、⌥H，这里避开）
+    static let defaultPasteHotkey = Hotkey(keyCode: kVK_F6, modifiers: [])
+    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F6, modifiers: [.shift])
 
     var pasteHotkey: Hotkey? { store.hotkey("hotkey.paste", default: Self.defaultPasteHotkey) }
     var toggleHotkey: Hotkey? { store.hotkey("hotkey.toggle", default: Self.defaultToggleHotkey) }
@@ -62,8 +62,9 @@ final class PinManager: PinService {
            let url = urls.first, let image = NSImage(contentsOf: url), let result = cgImage(of: image) {
             return result
         }
-        if let image = NSImage(pasteboard: board), let result = cgImage(of: image) {
-            return result
+        if let image = NSImage(pasteboard: board), let (cg, scale) = cgImage(of: image) {
+            let inset = board.string(forType: PasteboardService.shadowInsetType).flatMap(Int.init)
+            return (PasteboardService.pinContent(cg, shadowInset: inset), scale)
         }
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         if let rich = board.readObjects(forClasses: [NSAttributedString.self])?.first as? NSAttributedString,

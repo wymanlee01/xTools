@@ -19,7 +19,8 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     private var settings: ScreenshotSettings? { store.map(ScreenshotSettings.init) }
 
     /// 正在截屏、遮罩还没显示出来
-    private var isStartingCapture = false
+    private var startup: Task<Void, Never>?
+    private var isStartingCapture: Bool { startup != nil }
     private(set) var copyTask: Task<Void, Never>?
     private var copyProgress: HUD.Progress?
     private var copyGeneration = UUID()
@@ -48,7 +49,12 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         copyProgress?.close()
         copyProgress = nil
         context?.hotkeys.unregisterAll(owner: id)
+        startup?.cancel()
+        startup = nil
         session?.finish(.cancel)
+        let completion = regionCompletion
+        regionCompletion = nil
+        completion?(nil)
     }
 
     public func reloadSettings() {
@@ -62,7 +68,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         ]
     }
 
-    /// 按设置注册截图快捷键（默认 F1；系统没开“标准功能键”时需按 fn+F1）
+    /// 按设置注册截图快捷键（默认 F5；系统没开“标准功能键”时需按 fn+F5）
     private func registerHotkey() {
         guard let context, let hotkey = settings?.captureHotkey else {
             context?.hotkeys.unregisterAll(owner: id)
@@ -98,8 +104,8 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     public func captureRegion(_ frame: CGRect, completion: @escaping (CaptureResult?) -> Void) {
         guard context?.permissions.isGranted(.screenRecording) == true else { completion(nil); return }
         Task { @MainActor in
-            guard let screens = try? await ScreenCapturer.captureAllScreens(),
-                  let frozen = screens.first(where: { $0.screen.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) })
+            guard let target = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }),
+                  let frozen = try? await ScreenCapturer.captureScreens(displayID: target.displayID).first
             else { completion(nil); return }
             let local = frame.offsetBy(dx: -frozen.screen.frame.minX, dy: -frozen.screen.frame.minY)
             let pixels = SelectionGeometry.pixelRect(for: local, viewHeight: frozen.screen.frame.height, scale: frozen.scale,
@@ -122,11 +128,11 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         }
         // 先取窗口列表再截图，保证两者是同一时刻的状态
         let windows = ScreenCapturer.visibleWindows()
-        isStartingCapture = true
-        Task { @MainActor [weak self] in
-            defer { self?.isStartingCapture = false }
+        startup = Task { @MainActor [weak self] in
+            defer { if !Task.isCancelled { self?.startup = nil } }
             do {
-                let screens = try await ScreenCapturer.captureAllScreens(showsCursor: settings.captureCursor)
+                let screens = try await ScreenCapturer.captureScreens(showsCursor: settings.captureCursor)
+                guard !Task.isCancelled, self != nil else { return }
                 let shortcuts = ToolShortcuts(settings: settings.store)
                 let session = CaptureSession(screens: screens, windows: windows, shortcuts: shortcuts,
                                              settings: settings, purpose: purpose) { result, output in
@@ -137,6 +143,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                 context.hotkeys.dismissOpenMenu()
                 session.show()
             } catch {
+                guard !Task.isCancelled else { return }
                 NSLog("[screenshot] 截屏失败：\(error)")
                 let completion = self?.regionCompletion
                 self?.regionCompletion = nil
@@ -167,44 +174,31 @@ public final class ScreenshotModule: ToolModule, CaptureService {
             if result == .copy { HUD.show("请先选择有效的截图区域") }
             return
         }
-        if settings.playSound, result != .ocr, result != .copy { ScreenshotOutput.playSound() }
-
-        // 贴图、OCR 用原图（贴图有自己的圆角和光晕）；复制、保存按设置加圆角和阴影
         switch result {
-        case .pin:
-            context?.services.resolve(PinService.self)?.pin(image: output.image, frame: output.frame, scale: output.scale)
-            return
-        case .ocr:
-            context?.services.resolve(OCRService.self)?.recognize(image: output.image, frame: output.frame)
-            return
         case .copy:
             copyInBackground(output, settings: settings)
-            return
-        default:
-            break
-        }
-        let image = ScreenshotOutput.applyEffects(to: output.image, pixelScale: output.scale, settings: settings)
-        switch result {
-        case .copy:
-            copy(image, scale: output.scale)
-        case .save:
-            // 保存至文件时同时保存至剪切板
-            if save(image, scale: output.scale, settings: settings) != nil, settings.alsoCopy { copy(image, scale: output.scale) }
-        case .saveAndCopy:
-            _ = save(image, scale: output.scale, settings: settings)
-            copy(image, scale: output.scale)
-        case .saveAndOpen:
-            if let url = save(image, scale: output.scale, settings: settings) {
-                let app = URL(fileURLWithPath: settings.openAppPath)
-                NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        case .pin, .ocr:
+            let snapshot = output.exportSnapshot
+            let sound = settings.playSound && result == .pin
+            Task {
+                let image: CGImage?
+                if let snapshot, !snapshot.items.isEmpty {
+                    image = await ScreenshotExporter.shared.render(snapshot)
+                } else {
+                    image = output.image
+                }
+                guard let image else { HUD.show("标注渲染失败"); return }
+                if result == .pin {
+                    if sound { ScreenshotOutput.playSound() }
+                    context?.services.resolve(PinService.self)?.pin(image: image, frame: output.frame, scale: output.scale)
+                } else {
+                    context?.services.resolve(OCRService.self)?.recognize(image: image, frame: output.frame)
+                }
             }
-        case .pin, .ocr, .confirm, .copyColor, .cancel:
-            break
+        case .save, .saveAndCopy, .saveAndOpen:
+            save(output, action: result, settings: settings)
+        default: break
         }
-    }
-
-    private func copy(_ image: CGImage, scale: CGFloat) {
-        context?.pasteboard.write(image: image, source: id, pixelScale: scale)
     }
 
     private func copyInBackground(_ output: CaptureOutput, settings: ScreenshotSettings) {
@@ -213,11 +207,11 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         copyProgress?.close()
         copyGeneration = UUID()
         let generation = copyGeneration
-        let revision = pasteboard.changeCount
+        let request = pasteboard.beginWrite()
         let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: output.scale)
         let playSound = settings.playSound
         let image = output.image
-        let snapshot = output.copySnapshot
+        let snapshot = output.exportSnapshot
         let pixelScale = output.scale
         copyProgress = HUD.progress("正在复制截图…")
         copyTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -236,7 +230,8 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                     self.copyProgress = nil
                     return
                 }
-                let wrote = pasteboard.write(png: png, source: self.id, ifUnchangedSince: revision)
+                let inset = ((effected?.width ?? image.width) - image.width) / 2
+                let wrote = pasteboard.write(png: png, source: self.id, request: request, shadowInset: inset)
                 self.copyProgress?.finish(wrote ? "截图已复制到剪贴板" : "剪贴板已更新，未覆盖新内容")
                 self.copyProgress = nil
                 if wrote, playSound { ScreenshotOutput.playSound() }
@@ -244,31 +239,55 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         }
     }
 
-    /// 按设置的格式、路径、质量保存；返回保存的文件
-    private func save(_ image: CGImage, scale: CGFloat, settings: ScreenshotSettings) -> URL? {
-        let format = settings.format.isSupported ? settings.format : .png
+    private func save(_ output: CaptureOutput, action: CaptureSession.Result, settings: ScreenshotSettings) {
+        let encoding = ScreenshotOutput.Encoding(settings)
+        let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: output.scale)
+        let openApp = action == .saveAndOpen ? URL(fileURLWithPath: settings.openAppPath) : nil
+        let sound = settings.playSound
+        let shouldCopy = action == .saveAndCopy || (action == .save && settings.alsoCopy)
+        let board = context?.pasteboard
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss"
-        let name = "xTools_\(formatter.string(from: Date())).\(format.rawValue)"
-
-        var url = URL(fileURLWithPath: settings.saveDirectory).appendingPathComponent(name)
-        if settings.askPath {
-            // 保存时选择路径
+        formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss.SSS"
+        let name = "xTools_\(formatter.string(from: Date())).\(encoding.format.rawValue)"
+        let directory = URL(fileURLWithPath: settings.saveDirectory)
+        var destination = directory.appendingPathComponent(name)
+        let askPath = settings.askPath
+        if askPath {
             let panel = NSSavePanel()
-            panel.allowedContentTypes = [format.type]
+            panel.allowedContentTypes = [encoding.format.type]
             panel.nameFieldStringValue = name
-            panel.directoryURL = URL(fileURLWithPath: settings.saveDirectory)
+            panel.directoryURL = directory
             NSApp.activate(ignoringOtherApps: true)
-            guard panel.runModal() == .OK, let chosen = panel.url else { return nil }
-            url = chosen
+            guard panel.runModal() == .OK, let chosen = panel.url else { return }
+            destination = chosen
         }
-        guard let data = ScreenshotOutput.encode(image, pixelScale: scale, settings: settings) else { return nil }
-        do {
-            try data.write(to: url)
-            return url
-        } catch {
-            NSLog("[screenshot] 保存失败：\(error)")
-            return nil
+        if shouldCopy {
+            copyTask?.cancel()
+            copyTask = nil
+            copyProgress?.close()
+            copyProgress = nil
+            copyGeneration = UUID()
+        }
+        let generation = copyGeneration
+        let request = shouldCopy ? board?.beginWrite() : nil
+        Task {
+            do {
+                let saved = try await ScreenshotExporter.shared.save(output, to: destination, overwrite: askPath,
+                                                                   effects: effects, encoding: encoding, copy: shouldCopy)
+                if sound { ScreenshotOutput.playSound() }
+                if let openApp {
+                    do { _ = try await NSWorkspace.shared.open([destination], withApplicationAt: openApp, configuration: .init()) }
+                    catch { HUD.show("截图已保存，打开失败：\(error.localizedDescription)") }
+                }
+                if let request, copyGeneration == generation {
+                    guard let png = saved.png else { HUD.show("截图已保存，复制失败"); return }
+                    if board?.write(png: png, source: id, request: request, shadowInset: saved.shadowInset) != true {
+                        HUD.show("截图已保存，未覆盖剪贴板新内容")
+                    }
+                }
+            } catch {
+                HUD.show("截图保存失败：\(error.localizedDescription)")
+            }
         }
     }
 }

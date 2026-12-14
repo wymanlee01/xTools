@@ -26,7 +26,7 @@ public final class RecordModule: ToolModule {
     public init() {}
 
     public func menuItems() -> [NSMenuItem] {
-        let titles: [RecordingPhase: String] = [.idle: "开始录屏", .selecting: "正在选择录制区域…",
+        let titles: [RecordingPhase: String] = [.idle: "录屏", .selecting: "正在选择录制区域…",
             .countingDown: "取消录屏倒计时", .starting: "正在启动录屏…", .recording: "停止录屏",
             .paused: "停止录屏", .stopping: "正在保存录像…"]
         let item = NSMenuItem(title: titles[phase] ?? "录屏", action: #selector(toggle), keyEquivalent: "")

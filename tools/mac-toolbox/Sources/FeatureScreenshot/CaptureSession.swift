@@ -10,7 +10,7 @@ struct CaptureOutput {
     let scale: CGFloat
     /// 选区所在的显示器（录屏要用）
     let displayID: CGDirectDisplayID
-    var copySnapshot: AnnotationRenderSnapshot? = nil
+    var exportSnapshot: AnnotationRenderSnapshot? = nil
 }
 
 /// 遮罩窗口：盖住整块屏幕，能成为 key window 才收得到键盘事件
@@ -155,15 +155,10 @@ final class CaptureSession {
         var output: CaptureOutput?
         let view = activeView ?? views.first { $0.selection != nil }
         switch result {
-        case .copy:
-            if let view, let snapshot = view.copySnapshot() {
+        case .copy, .save, .pin, .saveAndCopy, .saveAndOpen, .ocr, .confirm:
+            if let view, let snapshot = view.exportSnapshot() {
                 output = CaptureOutput(image: snapshot.baseImage, frame: view.selectionOnScreen, scale: view.pixelScale,
-                                       displayID: view.displayID, copySnapshot: snapshot)
-            }
-        case .save, .pin, .saveAndCopy, .saveAndOpen, .ocr, .confirm:
-            if let view, let image = view.croppedImage() {
-                output = CaptureOutput(image: image, frame: view.selectionOnScreen, scale: view.pixelScale,
-                                       displayID: view.displayID)
+                                       displayID: view.displayID, exportSnapshot: snapshot)
             }
         case .cancel, .copyColor:
             break

@@ -7,9 +7,9 @@ import ToolboxCore
 struct RecordSettings {
     let store: SettingsStore
 
-    /// 默认 F5 开始/停止、⇧F5 暂停/恢复（iShot 用 ⌥W、⌥P，这里避开）
-    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F5, modifiers: [])
-    static let defaultPauseHotkey = Hotkey(keyCode: kVK_F5, modifiers: [.shift])
+    /// 默认 F9 开始/停止、⇧F9 暂停/恢复（iShot 用 ⌥W、⌥P，这里避开）
+    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F9, modifiers: [])
+    static let defaultPauseHotkey = Hotkey(keyCode: kVK_F9, modifiers: [.shift])
     static let formats = ["mp4", "mov"]
     static let frameRates = [15, 25, 30, 60]
     static let countdowns = [0, 3, 5]

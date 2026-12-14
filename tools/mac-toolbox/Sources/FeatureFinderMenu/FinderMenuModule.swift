@@ -15,6 +15,7 @@ public final class FinderMenuModule: ToolModule {
     private let cutBoard = CutBoard()
     private var observers: [NSObjectProtocol] = []
     /// 监听自定义模板目录，有文件增删就更新菜单
+    private let creationQueue = DispatchQueue(label: "xTools.finder.create", qos: .userInitiated)
     private var templateWatcher: DispatchSourceFileSystemObject?
     /// 这次运行是否已经重启过扩展，避免反复重启
     private var restarted = false
@@ -156,12 +157,18 @@ public final class FinderMenuModule: ToolModule {
 
     /// 新建文件，在访达里选中它（按回车即可改名）；设置了自动打开就直接打开
     private func newFile(_ template: FinderTemplate, in directory: URL) {
-        do {
-            let file = try FinderTemplates.create(template, in: directory)
-            NSWorkspace.shared.activateFileViewerSelecting([file])
-            if settings?.autoOpenNewFile == true { NSWorkspace.shared.open(file) }
-        } catch {
-            HUD.show("新建失败：\(error.localizedDescription)")
+        let autoOpen = settings?.autoOpenNewFile == true
+        creationQueue.async {
+            let result = Result { try FinderTemplates.create(template, in: directory) }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let file):
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                    if autoOpen { NSWorkspace.shared.open(file) }
+                case .failure(let error):
+                    HUD.show("新建失败：\(error.localizedDescription)")
+                }
+            }
         }
     }
 

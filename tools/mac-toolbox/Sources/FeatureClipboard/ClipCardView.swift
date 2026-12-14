@@ -32,7 +32,7 @@ public enum ClipCardStyle: Equatable {
     }
 }
 
-/// 列表里的一张卡片：左边来源应用图标，中间内容，右上时间，右下 “⌘ 1”
+/// 列表里的一张卡片：左边来源应用图标，中间内容，右上时间，右下收藏星标
 /// 卡片之间留空，选中时强调色描边
 @MainActor
 final class ClipCardView: NSTableCellView {
@@ -43,70 +43,70 @@ final class ClipCardView: NSTableCellView {
     static let sideMargin: CGFloat = 17
 
     private let card = NSView()
-    private let style: ClipCardStyle
-    var isSelected = false { didSet { updateBorder() } }
+    private var style: ClipCardStyle = .plain
+    private let icon = NSImageView()
+    private let thumb = NSImageView()
+    private let text = NSTextField(wrappingLabelWithString: "")
+    private let time = ClipCardView.label("", color: .secondaryLabelColor)
+    private let badge = ClipCardView.label("★", color: .systemYellow, weight: .semibold)
+    static let reuseID = NSUserInterfaceItemIdentifier("ClipCard")
+    var isSelected = false { didSet { if oldValue != isSelected { updateBorder() } } }
 
-    init(item: ClipItem, index: Int, store: ClipStore, width: CGFloat) {
-        style = ClipCardStyle.detect(item)
+    init(width: CGFloat) {
         super.init(frame: CGRect(x: 0, y: 0, width: width, height: Self.rowHeight))
-
-        // 卡片本体：上下各留 5 点形成间距，左右边距相同
-        card.frame = CGRect(x: Self.sideMargin, y: Self.spacing / 2, width: width - Self.sideMargin * 2,
-                            height: Self.rowHeight - Self.spacing)
+        identifier = Self.reuseID
+        card.frame = bounds.insetBy(dx: Self.sideMargin, dy: Self.spacing / 2)
         card.autoresizingMask = [.width, .height]
         card.wantsLayer = true
         card.layer?.cornerRadius = 12
-        card.layer?.backgroundColor = backgroundColor.cgColor
-        card.layer?.borderWidth = 0
         addSubview(card)
         let w = card.bounds.width, h = card.bounds.height
-
-        // 来源应用图标，竖直居中
-        let iconImage = Self.icon(for: item)
-        iconImage.size = CGSize(width: 26, height: 26)
-        let icon = NSImageView(image: iconImage)
         icon.frame = CGRect(x: 14, y: (h - 26) / 2, width: 26, height: 26)
-        card.addSubview(icon)
-
-        // 内容
-        let contentX: CGFloat = 50
-        let contentWidth = w - contentX - 50
-        if style == .image, let url = store.imageURL(for: item) {
-            // 缩略图在卡片里等比缩小、居中，高度固定，不撑高卡片
-            let thumb = NSImageView()
-            ClipThumbnailLoader.shared.load(url, into: thumb)
-            thumb.imageScaling = .scaleProportionallyDown
-            thumb.frame = CGRect(x: contentX, y: 12, width: contentWidth, height: h - 24)
-            thumb.autoresizingMask = [.width]
-            card.addSubview(thumb)
-        } else {
-            let text = NSTextField(wrappingLabelWithString: Self.display(item))
-            text.font = style == .code ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 13)
-            text.textColor = foregroundColor
-            text.maximumNumberOfLines = 3
-            text.lineBreakMode = .byTruncatingTail
-            text.cell?.truncatesLastVisibleLine = true
-            // 按实际行数（最多 3 行）算高度，让一行、两行的文字也在卡片里上下居中
-            text.preferredMaxLayoutWidth = contentWidth
-            let textHeight = min(ceil(text.fittingSize.height), 52)
-            text.frame = CGRect(x: contentX, y: (h - textHeight) / 2, width: contentWidth, height: textHeight)
-            text.autoresizingMask = [.width, .minYMargin, .maxYMargin]
-            card.addSubview(text)
-        }
-
-        // 右上时间，右下 “⌘ N” 和收藏星标
-        let time = Self.label(Self.timeText(item.date), color: foregroundColor.withAlphaComponent(0.5))
-        time.alignment = .right
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        thumb.imageScaling = .scaleProportionallyDown
+        thumb.frame = CGRect(x: 50, y: 12, width: w - 100, height: h - 24)
+        thumb.autoresizingMask = [.width]
+        text.maximumNumberOfLines = 3
+        text.lineBreakMode = .byTruncatingTail
+        text.cell?.truncatesLastVisibleLine = true
         time.frame = CGRect(x: w - 90, y: h - 20, width: 80, height: 13)
-        time.autoresizingMask = [.minXMargin]
-        card.addSubview(time)
-        let shortcut = (item.pinned ? "★ " : "") + (index < 9 ? "⌘ \(index + 1)" : "")
-        let badge = Self.label(shortcut, color: item.pinned ? .systemYellow : foregroundColor.withAlphaComponent(0.6),
-                               weight: .semibold)
-        badge.alignment = .right
         badge.frame = CGRect(x: w - 90, y: 7, width: 80, height: 13)
-        badge.autoresizingMask = [.minXMargin]
-        card.addSubview(badge)
+        for label in [time, badge] {
+            label.alignment = .right
+            label.autoresizingMask = [.minXMargin]
+        }
+        for child in [icon, thumb, text, time, badge] as [NSView] { card.addSubview(child) }
+    }
+
+    override func layout() {
+        super.layout()
+        guard !text.isHidden else { return }
+        let width = max(1, card.bounds.width - 100)
+        if text.preferredMaxLayoutWidth != width { text.preferredMaxLayoutWidth = width }
+        let height = min(ceil(text.fittingSize.height), 52)
+        let frame = CGRect(x: 50, y: (card.bounds.height - height) / 2, width: width, height: height)
+        if text.frame != frame { text.frame = frame }
+    }
+
+    func configure(_ item: ClipItem, store: ClipStore) {
+        style = ClipCardStyle.detect(item)
+        card.layer?.backgroundColor = backgroundColor.cgColor
+        icon.image = Self.icon(for: item)
+        // 复用后旧缩略图的迟到回调必须失效。
+        thumb.identifier = nil
+        thumb.image = nil
+        thumb.isHidden = style != .image
+        text.isHidden = !thumb.isHidden
+        if style == .image, let url = store.imageURL(for: item) {
+            ClipThumbnailLoader.shared.load(url, into: thumb)
+        }
+        text.stringValue = text.isHidden ? "" : String(Self.display(item).prefix(512))
+        text.font = style == .code ? .monospacedSystemFont(ofSize: 12, weight: .regular) : .systemFont(ofSize: 13)
+        text.textColor = foregroundColor
+        time.stringValue = Self.timeText(item.date)
+        time.textColor = foregroundColor.withAlphaComponent(0.5)
+        badge.isHidden = !item.pinned
+        needsLayout = true
         toolTip = [item.sourceName, item.origin.map { ["screenshot": "来自截图", "pin": "来自贴图", "ocr": "来自 OCR"][$0] ?? $0 }]
             .compactMap { $0 }.joined(separator: " · ")
     }
@@ -118,14 +118,21 @@ final class ClipCardView: NSTableCellView {
         card.layer?.borderColor = NSColor.controlAccentColor.cgColor
     }
 
-    /// 卡片底色：颜色值铺成该颜色，代码黑底，其余半透明白（深色模式半透明浅灰）
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        card.layer?.backgroundColor = backgroundColor.cgColor
+        time.textColor = foregroundColor.withAlphaComponent(0.5)
+        updateBorder()
+    }
+
+    /// 普通卡片使用与列表底色区分的中性色。
     private var backgroundColor: NSColor {
         switch style {
         case .color(let r, let g, let b): return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
         case .code: return NSColor(white: 0.08, alpha: 1)
         default:
             let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return dark ? NSColor(white: 1, alpha: 0.08) : NSColor(white: 1, alpha: 0.72)
+            return dark ? NSColor(white: 0.085, alpha: 1) : NSColor(white: 0.95, alpha: 1)
         }
     }
 
@@ -150,15 +157,28 @@ final class ClipCardView: NSTableCellView {
     }
 
     /// 今天显示 “14:43”，更早显示 “2024/5/10”（同 PasteNow）
+    private static func formatter(_ format: String) -> DateFormatter {
+        let value = DateFormatter()
+        value.dateFormat = format
+        return value
+    }
+    private static let today = formatter("HH:mm")
+    private static let earlier = formatter("yyyy/M/d")
+    private static let icons = NSCache<NSString, NSImage>()
+
     static func timeText(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "yyyy/M/d"
-        return formatter.string(from: date)
+        (Calendar.current.isDateInToday(date) ? today : earlier).string(from: date)
     }
 
     private static func icon(for item: ClipItem) -> NSImage {
-        if let id = item.sourceBundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+        if let id = item.sourceBundleID {
+            if let image = icons.object(forKey: id as NSString) { return image }
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                let image = NSWorkspace.shared.icon(forFile: url.path)
+                icons.countLimit = 64
+                icons.setObject(image, forKey: id as NSString)
+                return image
+            }
         }
         let symbol = ["text": "doc.text", "image": "photo", "files": "folder"][item.kind.rawValue] ?? "doc"
         return NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage()
@@ -199,6 +219,11 @@ final class PillTabs: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refresh()
+    }
+
     @objc private func clicked(_ sender: NSButton) {
         selected = sender.tag
         refresh()
@@ -212,7 +237,7 @@ final class PillTabs: NSView {
             button.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
             button.attributedTitle = NSAttributedString(string: button.title, attributes: [
                 .font: button.font ?? .systemFont(ofSize: 12),
-                .foregroundColor: on ? NSColor.controlAccentColor : NSColor.secondaryLabelColor,
+                .foregroundColor: on ? NSColor.controlAccentColor : NSColor.labelColor,
             ])
         }
     }

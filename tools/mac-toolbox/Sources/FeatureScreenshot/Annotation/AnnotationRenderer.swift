@@ -51,7 +51,13 @@ final class AnnotationRenderer {
     /// 选区的点尺寸
     private let canvasSize: CGSize
     /// 马赛克图缓存：按“像素化/毛玻璃 + 块大小”懒生成整张选区图（思路同 iShot：先整图处理，再按区域裁出来贴）
-    private var mosaicCache: [String: CGImage] = [:]
+    private static let filterContext = CIContext(options: [.cacheIntermediates: false])
+    private let mosaicCache: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        cache.countLimit = 4
+        return cache
+    }()
 
     init(baseImage: CGImage, canvasSize: CGSize) {
         self.baseImage = baseImage
@@ -219,7 +225,7 @@ final class AnnotationRenderer {
     /// 整张选区图做像素化或毛玻璃；block 取整后缓存，避免拖滑块时反复生成
     private func mosaicImage(blur: Bool, block: CGFloat) -> CGImage? {
         let key = "\(blur)-\(Int(block))"
-        if let cached = mosaicCache[key] { return cached }
+        if let cached = mosaicCache.object(forKey: key as NSString) { return cached }
         let pixelsPerPoint = CGFloat(baseImage.width) / canvasSize.width
         let input = CIImage(cgImage: baseImage)
         let filter = blur
@@ -229,8 +235,8 @@ final class AnnotationRenderer {
                                                          kCIInputScaleKey: CGFloat(Int(block)) * pixelsPerPoint,
                                                          kCIInputCenterKey: CIVector(x: 0, y: 0)])
         guard let output = filter?.outputImage?.cropped(to: input.extent),
-              let image = CIContext().createCGImage(output, from: input.extent) else { return nil }
-        mosaicCache[key] = image
+              let image = Self.filterContext.createCGImage(output, from: input.extent) else { return nil }
+        mosaicCache.setObject(image, forKey: key as NSString, cost: image.bytesPerRow * image.height)
         return image
     }
 }

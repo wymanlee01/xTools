@@ -18,6 +18,7 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
     /// 图片像素尺寸
     public var imageWidth: Int?
     public var imageHeight: Int?
+    public var shadowInset: Int?
     /// 文件路径
     public var filePaths: [String]
     /// 复制时的前台应用
@@ -62,9 +63,14 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 
     /// 是否匹配搜索词（文字内容、文件名、来源应用，不区分大小写）
     public func matches(_ query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespaces)
+        matches(trimmed: query.trimmingCharacters(in: .whitespaces))
+    }
+
+    func matches(trimmed q: String) -> Bool {
         guard !q.isEmpty else { return true }
-        return [text, filePaths.joined(separator: " "), sourceName ?? ""].contains { $0.localizedCaseInsensitiveContains(q) }
+        return text.localizedCaseInsensitiveContains(q)
+            || (sourceName?.localizedCaseInsensitiveContains(q) ?? false)
+            || (!filePaths.isEmpty && filePaths.joined(separator: " ").localizedCaseInsensitiveContains(q))
     }
 
     /// 内容指纹：种类 + 内容的 SHA256
@@ -75,7 +81,7 @@ public struct ClipItem: Codable, Identifiable, Equatable, Sendable {
 }
 
 /// 面板上方的分类
-public enum ClipFilter: Int, CaseIterable {
+public enum ClipFilter: Int, CaseIterable, Sendable {
     case all, text, image, files, pinned
 
     public var title: String { ["全部", "文字", "图片", "文件", "收藏"][rawValue] }

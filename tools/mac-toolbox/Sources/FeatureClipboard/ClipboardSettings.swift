@@ -5,8 +5,8 @@ import ToolboxCore
 struct ClipboardSettings {
     let store: SettingsStore
 
-    /// 默认 F6 打开面板（和截图 F1、贴图 F3、OCR F4、录屏 F5 一致用功能键）
-    static let defaultHotkey = Hotkey(keyCode: kVK_F6, modifiers: [])
+    /// 默认 F7 打开粘贴板面板
+    static let defaultHotkey = Hotkey(keyCode: kVK_F7, modifiers: [])
     static let limits = [100, 300, 500, 1000, 5000]
     /// 保存天数，0 表示永久
     static let keepDaysOptions = [1, 7, 30, 90, 0]

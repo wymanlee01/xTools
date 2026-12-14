@@ -7,17 +7,16 @@ public enum PinRules {
     /// 缩放后最小尺寸（点）
     public static let minSize = CGSize(width: 60, height: 30)
 
-    /// 光晕：图片四周留边 6 点、模糊 9 点、不偏移（iShot 按 6 × 倍率留边、1.5 倍模糊）
-    public static let glowPadding: CGFloat = 6
-    public static let glowBlur: CGFloat = 9
-    /// 选中（当前窗口）的贴图：蓝色光晕 (0, 0.51, 0.84)，和 iShot 一样用设备色彩空间
-    public static let activeGlow = CGColor(colorSpace: CGColorSpaceCreateDeviceRGB(), components: [0, 0.51, 0.84, 1])!
-    /// 未选中的贴图：50% 黑色阴影
-    public static let inactiveGlow = CGColor(gray: 0, alpha: 0.5)
+    /// 选中时的光晕在边缘约 58%，向外 5 点后约 15%。缩放时保持固定的屏幕点宽度。
+    public static let shadowInset: CGFloat = 11
+    public static let shadowRadius: CGFloat = 3.6
+    public static let shadowSpread: CGFloat = 1
+    public static let activeShadow = CGColor(srgbRed: 0, green: 0.44, blue: 0.71, alpha: 1)
+    public static let inactiveShadow = CGColor(gray: 0, alpha: 0.45)
 
     /// 截图贴回原位时，窗口要比选区四周各大一圈留边，图片才正好落在原位置
     public static func windowFrame(forContent content: CGRect) -> CGRect {
-        content.insetBy(dx: -glowPadding, dy: -glowPadding)
+        content.insetBy(dx: -shadowInset, dy: -shadowInset)
     }
 
     /// 滚轮缩放步长（百分点）：滚得越快步长越大
@@ -47,12 +46,13 @@ public enum PinRules {
         var result = min(scale, maxScale)
         if baseSize.width > 0 { result = max(result, Int((minSize.width / baseSize.width * 100).rounded(.up))) }
         if baseSize.height > 0 { result = max(result, Int((minSize.height / baseSize.height * 100).rounded(.up))) }
-        return result
+        return min(result, maxScale)
     }
 
     /// 初始缩放：图片超过屏幕 90% 时缩小到能放下，否则 100%
     public static func initialScale(imageSize: CGSize, screenSize: CGSize) -> Int {
-        let fit = min(screenSize.width * 0.9 / imageSize.width, screenSize.height * 0.9 / imageSize.height)
+        let fit = min((screenSize.width * 0.9 - 2 * shadowInset) / imageSize.width,
+                      (screenSize.height * 0.9 - 2 * shadowInset) / imageSize.height)
         return fit < 1 ? max(1, Int(fit * 100)) : 100
     }
 

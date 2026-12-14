@@ -11,10 +11,8 @@ final class PinController: NSObject {
     /// 当前缩放比例（%），100 表示原始大小
     private var scale = 100
     private var opacity: CGFloat = 1
-    /// 是否画光晕（右键“取消阴影 / 阴影”切换）
-    private var glowEnabled = true
-    /// 实际显示的图：圆角 + 四周留边的光晕
-    private var decoratedImage: CGImage
+    /// 阴影一起切换
+    private var shadowEnabled = true
     let window: PinWindow
     private let view: PinView
     private weak var manager: PinManager?
@@ -22,39 +20,41 @@ final class PinController: NSObject {
     var showsControls: Bool { manager?.settings.showsControls ?? true }
     var doubleClickCloses: Bool { manager?.settings.doubleClickClose ?? true }
 
-    /// 显示图（含留边）的原始大小（点），窗口大小 = 它 × 缩放比例
-    private var baseSize: CGSize {
-        CGSize(width: CGFloat(decoratedImage.width) / pixelScale, height: CGFloat(decoratedImage.height) / pixelScale)
+    /// 图片原始大小（点），不含固定的阴影留边
+    private var baseSize: CGSize { Self.displaySize(image, scale: pixelScale) }
+
+    private static func displaySize(_ image: CGImage, scale: CGFloat) -> CGSize {
+        CGSize(width: CGFloat(image.width) / scale,
+               height: CGFloat(image.height) / scale)
     }
 
     init(image: CGImage, frame: CGRect?, pixelScale: CGFloat, manager: PinManager) {
         self.image = image
         self.pixelScale = pixelScale
         self.manager = manager
-        decoratedImage = PinImageOps.decorated(image, pixelScale: pixelScale, cornerRadius: manager.settings.cornerRadius,
-                                               glow: PinRules.activeGlow) ?? image
-        let size = CGSize(width: CGFloat(decoratedImage.width) / pixelScale,
-                          height: CGFloat(decoratedImage.height) / pixelScale)
+        let size = Self.displaySize(image, scale: pixelScale)
 
         // 截图贴回原位：窗口比选区四周大一圈留边；否则放在鼠标所在屏幕中央，太大先缩小到屏幕 90% 以内
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         if frame == nil { scale = PinRules.initialScale(imageSize: size, screenSize: visible.size) }
         let shown = CGSize(width: size.width * CGFloat(scale) / 100, height: size.height * CGFloat(scale) / 100)
-        let windowFrame = frame.map(PinRules.windowFrame(forContent:))
+        let contentFrame = frame
             ?? CGRect(x: visible.midX - shown.width / 2, y: visible.midY - shown.height / 2,
                       width: shown.width, height: shown.height)
 
+        let windowFrame = PinRules.windowFrame(forContent: contentFrame)
         window = PinWindow(frame: windowFrame, allSpaces: !manager.settings.pinnedToOneSpace)
-        view = PinView(frame: CGRect(origin: .zero, size: windowFrame.size), image: decoratedImage)
+        view = PinView(frame: CGRect(origin: .zero, size: windowFrame.size), image: image, pixelScale: pixelScale)
         super.init()
         view.controller = self
+        refreshDecoration()
         view.autoresizingMask = [.width, .height]
         window.contentView = view
         opacity = manager.settings.defaultOpacity
         view.setOpacity(opacity)
 
-        // 选中（成为当前窗口）时蓝色光晕，失去焦点时变回灰黑阴影
+        // 选中（成为当前窗口）时蓝色光晕，失去焦点时变回灰色阴影
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyStateChanged), name: name, object: window)
         }
@@ -64,14 +64,10 @@ final class PinController: NSObject {
         refreshDecoration()
     }
 
-    /// 按当前状态重画显示图：选中蓝色光晕、未选中 50% 黑色阴影、关闭阴影则不画
+    /// 按当前状态重画显示图：选中蓝色光晕、未选中灰色阴影、关闭阴影则不画
     private func refreshDecoration() {
-        let glow = glowEnabled ? (window.isKeyWindow ? PinRules.activeGlow : PinRules.inactiveGlow) : nil
-        guard let radius = manager?.settings.cornerRadius,
-              let result = PinImageOps.decorated(image, pixelScale: pixelScale, cornerRadius: radius, glow: glow)
-        else { return }
-        decoratedImage = result
-        view.setImage(result)
+        let shadow = shadowEnabled ? (window.isKeyWindow ? PinRules.activeShadow : PinRules.inactiveShadow) : nil
+        view.setDecoration(radius: manager?.settings.cornerRadius ?? 0, shadow: shadow)
     }
 
     func show() {
@@ -98,8 +94,7 @@ final class PinController: NSObject {
         guard target != scale else { return }
         let frame = window.frame
         let point = anchor ?? CGPoint(x: frame.width / 2, y: frame.height / 2)
-        var newFrame = PinImageOps.zoomedFrame(frame, from: CGFloat(scale), to: CGFloat(target), anchor: point)
-        newFrame = newFrame.integral
+        let newFrame = PinImageOps.zoomedFrame(frame, baseSize: baseSize, to: target, anchor: point)
         scale = target
         window.setFrame(newFrame, display: true)
         view.showHint("\(scale)%")
@@ -119,11 +114,13 @@ final class PinController: NSObject {
     func transform(_ kind: PinImageOps.Transform) {
         guard let result = PinImageOps.apply(kind, to: image) else { return }
         image = result
+        view.setImage(result)
         refreshDecoration()
         let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
         let size = CGSize(width: baseSize.width * CGFloat(scale) / 100, height: baseSize.height * CGFloat(scale) / 100)
-        window.setFrame(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
-                               width: size.width, height: size.height).integral, display: true)
+        let content = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                             width: size.width, height: size.height)
+        window.setFrame(PinRules.windowFrame(forContent: content), display: true)
     }
 
     func move(dx: CGFloat, dy: CGFloat) {
@@ -131,14 +128,21 @@ final class PinController: NSObject {
     }
 
     func toggleShadow() {
-        glowEnabled.toggle()
+        shadowEnabled.toggle()
         refreshDecoration()
     }
 
     // MARK: - 拷贝、保存、打开方式
 
     func copyToPasteboard() {
-        manager?.pasteboard.write(image: image, source: "pin", pixelScale: pixelScale)
+        guard let board = manager?.pasteboard else { return }
+        let request = board.beginWrite()
+        Task { [image, pixelScale] in
+            guard let data = await PinImageWorker.shared.png(image, scale: pixelScale) else { HUD.show("贴图复制失败"); return }
+            if !board.write(png: data, source: "pin", request: request) {
+                HUD.show("未覆盖剪贴板新内容")
+            }
+        }
     }
 
     func saveAs() {
@@ -149,18 +153,27 @@ final class PinController: NSObject {
         panel.nameFieldStringValue = "xTools_\(formatter.string(from: Date())).png"
         panel.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? pngData()?.write(to: url)
+        export(to: url)
     }
 
     /// 用其他应用打开：先存成临时 PNG，再交给选中的应用
     func open(with appURL: URL) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("xTools-pin-\(UUID().uuidString).png")
-        guard (try? pngData()?.write(to: url)) != nil else { return }
-        NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+        export(to: url, openWith: appURL)
     }
 
-    private func pngData() -> Data? {
-        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    private func export(to url: URL, openWith app: URL? = nil) {
+        Task { [image, pixelScale] in
+            do {
+                try await PinImageWorker.shared.save(image, scale: pixelScale, to: url)
+                if let app {
+                    do { _ = try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: .init()) }
+                    catch { HUD.show("无法打开贴图：\(error.localizedDescription)") }
+                }
+            } catch {
+                HUD.show("贴图保存失败：\(error.localizedDescription)")
+            }
+        }
     }
 
     func showHelp() {
@@ -187,7 +200,7 @@ final class PinController: NSObject {
         item("另存为...", "s", [.command, .shift]) { [weak self] in self?.saveAs() }
         menu.addItem(openWithItem())
         item("标注（开发中）", " ", [], enabled: false) {}
-        item(glowEnabled ? "取消阴影" : "阴影", "h", []) { [weak self] in self?.toggleShadow() }
+        item(shadowEnabled ? "取消阴影" : "阴影", "h", []) { [weak self] in self?.toggleShadow() }
         menu.addItem(.separator())
         item("50%", "0", []) { [weak self] in self?.setScale(50) }
         item("100%", "1", []) { [weak self] in self?.setScale(100) }
@@ -262,4 +275,17 @@ final class ClosureMenuItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 
     @objc private func run() { handler() }
+}
+
+private actor PinImageWorker {
+    static let shared = PinImageWorker()
+
+    func png(_ image: CGImage, scale: CGFloat) -> Data? {
+        PasteboardService.encodePNG(image, pixelScale: scale)
+    }
+
+    func save(_ image: CGImage, scale: CGFloat, to url: URL) throws {
+        guard let data = png(image, scale: scale) else { throw CocoaError(.fileWriteUnknown) }
+        try data.write(to: url, options: .atomic)
+    }
 }

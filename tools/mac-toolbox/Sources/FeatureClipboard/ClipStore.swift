@@ -25,11 +25,16 @@ public final class ClipStore {
     struct Directories: Sendable {
         let images: URL
         let rtf: URL
-    }
-    var directories: Directories { Directories(images: imagesDirectory, rtf: rtfDirectory) }
 
-    var imagesDirectory: URL { directory.appendingPathComponent("images", isDirectory: true) }
-    var rtfDirectory: URL { directory.appendingPathComponent("rtf", isDirectory: true) }
+        init(root: URL) {
+            images = root.appendingPathComponent("images", isDirectory: true)
+            rtf = root.appendingPathComponent("rtf", isDirectory: true)
+        }
+    }
+    var directories: Directories { Directories(root: directory) }
+
+    var imagesDirectory: URL { directories.images }
+    var rtfDirectory: URL { directories.rtf }
     private var indexURL: URL { directory.appendingPathComponent("items.json") }
 
     public func imageURL(for item: ClipItem) -> URL? {
@@ -109,7 +114,19 @@ public final class ClipStore {
 
     /// 按分类和搜索词筛选
     public func filtered(_ filter: ClipFilter, query: String) -> [ClipItem] {
-        items.filter { filter.includes($0) && $0.matches(query) }
+        Self.search(items, filter: filter, query: query) ?? []
+    }
+
+    static func search(_ snapshot: [ClipItem], filter: ClipFilter, query: String,
+                       cancelled: () -> Bool = { false }) -> [ClipItem]? {
+        let term = query.trimmingCharacters(in: .whitespaces)
+        if term.isEmpty && filter == .all { return snapshot }
+        var matches: [ClipItem] = []
+        for item in snapshot {
+            if cancelled() { return nil }
+            if filter.includes(item) && item.matches(trimmed: term) { matches.append(item) }
+        }
+        return matches
     }
 
     // MARK: - 读写磁盘

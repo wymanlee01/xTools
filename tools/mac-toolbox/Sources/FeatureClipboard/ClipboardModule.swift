@@ -18,6 +18,8 @@ public final class ClipboardModule: ToolModule {
     private let captureQueue = DispatchQueue(label: "xTools.clipboard.capture", qos: .utility)
     private var retentionTimer: Timer?
     private var running = false
+    private var showWhenLoaded = false
+    private var lifecycle = UUID()
     private var captureGeneration = UUID()
     private var pasteGeneration = UUID()
     private let pasteQueue = DispatchQueue(label: "xTools.clipboard.paste", qos: .userInitiated)
@@ -36,12 +38,25 @@ public final class ClipboardModule: ToolModule {
         self.context = context
         settings = ClipboardSettings(store: context.settings.scoped(id))
         running = true
-        store = ClipStore(directory: ClipStore.defaultDirectory, asynchronousWrites: true)
-        store?.onWriteError = { error in
-            NSLog("[clipboard] 保存失败：\(error)")
-            HUD.show("粘贴板历史保存失败，请检查磁盘空间与目录权限")
+        let session = UUID()
+        lifecycle = session
+        // 加载和采集共用串行队列，确保新记录在索引加载之后再合并。
+        captureQueue.async { [weak self] in
+            let loaded = ClipStore(directory: ClipStore.defaultDirectory, asynchronousWrites: true)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lifecycle == session else { return }
+                self.store = loaded
+                loaded.onWriteError = { error in
+                    NSLog("[clipboard] 保存失败：\(error)")
+                    HUD.show("粘贴板历史保存失败，请检查磁盘空间与目录权限")
+                }
+                self.maintainHistory()
+                if self.showWhenLoaded {
+                    self.showWhenLoaded = false
+                    self.togglePanel()
+                }
+            }
         }
-        maintainHistory()
         retentionTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.maintainHistory() }
         }
@@ -51,6 +66,8 @@ public final class ClipboardModule: ToolModule {
 
     public func stop() {
         running = false
+        lifecycle = UUID()
+        showWhenLoaded = false
         pasteGeneration = UUID()
         captureGeneration = UUID()
         retentionTimer?.invalidate()
@@ -59,6 +76,8 @@ public final class ClipboardModule: ToolModule {
         store?.flush()
         context?.hotkeys.unregisterAll(owner: id)
         panel?.hide()
+        panel = nil
+        store = nil
     }
 
     public func reloadSettings() {
@@ -88,7 +107,7 @@ public final class ClipboardModule: ToolModule {
     // MARK: - 记录
 
     private func record(_ board: NSPasteboard) {
-        guard let settings, let store else { return }
+        guard running, let settings else { return }
         // 从历史里粘贴时我们自己写的剪贴板，不重复记录
         if board.string(forType: PasteboardService.sourceType) == id { return }
         let source = NSWorkspace.shared.frontmostApplication
@@ -96,7 +115,7 @@ public final class ClipboardModule: ToolModule {
         let options = ClipCapture.Options(recordImages: settings.recordImages, recordFiles: settings.recordFiles)
         guard let snapshot = ClipCapture.snapshot(board, options: options, source: source) else { return }
         let generation = captureGeneration
-        let directories = store.directories
+        let directories = ClipStore.Directories(root: ClipStore.defaultDirectory)
         captureQueue.async { [weak self] in
             let item = autoreleasepool { ClipCapture.materialize(snapshot, directories: directories) }
             DispatchQueue.main.async { [weak self] in
@@ -125,8 +144,9 @@ public final class ClipboardModule: ToolModule {
     // MARK: - 面板
 
     @objc private func togglePanel() {
-        guard let store else { return }
-        maintainHistory()
+        guard running else { return }
+        guard let store else { showWhenLoaded.toggle(); return }
+        if panel?.isVisible == true { panel?.hide(); return }
         if panel == nil {
             let panel = ClipboardPanel(store: store)
             panel.onPaste = { [weak self] item, plain in self?.paste(item, plainText: plain) }
@@ -138,7 +158,10 @@ public final class ClipboardModule: ToolModule {
             panel.onDelete = { [weak self] item in self?.store?.delete(id: item.id); self?.panel?.reload() }
             panel.onPinToScreen = { [weak self] item in self?.pinToScreen(item) }
             panel.onClearAll = { [weak self] in self?.confirmClear() }
-            panel.onOpenSettings = { NotificationCenter.default.post(name: .xToolsOpenSettings, object: nil) }
+            panel.onOpenSettings = { [weak self] in
+                guard let self else { return }
+                NotificationCenter.default.post(name: .xToolsOpenSettings, object: self)
+            }
             // 调整后的大小存在设置里，下次按这个大小弹出
             panel.savedSize = { [weak self] in
                 let value = self?.settings?.store.string("panelSize", default: "") ?? ""
@@ -147,8 +170,7 @@ public final class ClipboardModule: ToolModule {
             panel.saveSize = { [weak self] value in self?.settings?.store.set(value, for: "panelSize") }
             self.panel = panel
         }
-        guard let panel else { return }
-        panel.isVisible ? panel.hide() : panel.show()
+        panel?.show()
     }
 
     /// 写回剪贴板（打上本模块的来源标记，避免被重复记录），并移到历史最前面
@@ -156,14 +178,14 @@ public final class ClipboardModule: ToolModule {
         guard let store, let pasteboard = context?.pasteboard else { completion(false); return }
         let generation = UUID()
         pasteGeneration = generation
-        let revision = pasteboard.changeCount
+        let request = pasteboard.beginWrite()
         let directories = store.directories
         if item.kind == .image { HUD.show("正在准备图片…") }
         pasteQueue.async { [weak self] in
             let payloads = autoreleasepool { ClipCapture.prepare(item, directories: directories, plainText: plainText) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, self.pasteGeneration == generation else { completion(false); return }
-                guard pasteboard.changeCount == revision else {
+                guard pasteboard.isCurrent(request) else {
                     HUD.show("剪贴板已有新内容，已取消本次粘贴")
                     completion(false)
                     return
@@ -173,7 +195,11 @@ public final class ClipboardModule: ToolModule {
                     completion(false)
                     return
                 }
-                pasteboard.write(ClipCapture.pasteboardItems(payloads), source: self.id)
+                guard pasteboard.write(ClipCapture.pasteboardItems(payloads), source: self.id) else {
+                    HUD.show("写入剪贴板失败")
+                    completion(false)
+                    return
+                }
                 self.store?.moveToTop(id: item.id)
                 completion(true)
             }
@@ -197,7 +223,11 @@ public final class ClipboardModule: ToolModule {
                 self?.context?.permissions.request(.accessibility)
                 return
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard let self, let board = self.context?.pasteboard else { return }
+            let revision = board.changeCount
+            let generation = self.pasteGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard self?.pasteGeneration == generation, board.changeCount == revision else { return }
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
                     HUD.show("已拷贝，按 ⌘V 粘贴")
                     return
@@ -229,10 +259,12 @@ public final class ClipboardModule: ToolModule {
         panel?.hide()
         // 按图片保存的显示尺寸还原，不能用当前屏幕倍率代替截图所在屏幕倍率。
         let scale = image.size.width > 0 ? CGFloat(cg.width) / image.size.width : 1
-        context?.services.resolve(PinService.self)?.pin(image: cg, frame: nil, scale: scale)
+        let content = PasteboardService.pinContent(cg, shadowInset: item.shadowInset)
+        context?.services.resolve(PinService.self)?.pin(image: content, frame: nil, scale: scale)
     }
 
     private func confirmClear() {
+        guard store != nil else { HUD.show("正在加载粘贴板历史"); return }
         let alert = NSAlert()
         alert.messageText = "清空粘贴板历史？"
         alert.informativeText = "收藏的记录会保留。"

@@ -23,6 +23,24 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
 
     /// 正在画的元素（还没放进 document）
     private var drawing: Annotation?
+    private var stroke: [CGPoint] = []
+    private lazy var preview: DrawingPreview = {
+        let view = DrawingPreview(frame: bounds)
+        view.wantsLayer = true
+        view.paint = { [weak self] context in
+            guard let self, var item = self.drawing else { return }
+            if case .pencil = item.shape { item.shape = .pencil(self.stroke) }
+            self.renderer.draw([item], in: context)
+        }
+        return view
+    }()
+
+    /// 聚光灯要与已有高亮一起合成，其余图形可以独立预览。
+    private var usesPreview: Bool {
+        guard let drawing else { return false }
+        if case .highlight = drawing.shape { return false }
+        return true
+    }
     private var dragStart: CGPoint = .zero
     /// 选中的元素
     private var selectedId: UUID?
@@ -46,11 +64,6 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     func exportSnapshot() -> AnnotationRenderSnapshot {
         finishTextEditing()
         return AnnotationRenderSnapshot(baseImage: baseImage, canvasSize: bounds.size, items: document.items)
-    }
-
-    func renderedImage() -> CGImage? {
-        finishTextEditing()
-        return renderer.render(document.items)
     }
 
     func undo() { finishTextEditing(); document.undo(); selectedId = nil; changed() }
@@ -93,7 +106,15 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             document.add(Annotation(shape: .step(number: document.nextStepNumber, center: point), style: style))
             changed()
         default:
+            if tool == .pencil {
+                stroke.removeAll(keepingCapacity: true)
+                stroke.append(point)
+            }
             drawing = Annotation(shape: shape(for: tool, from: point, to: point), style: style)
+            if usesPreview {
+                addSubview(preview)
+                preview.needsDisplay = true
+            }
         }
         needsDisplay = true
     }
@@ -109,20 +130,33 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             return
         }
         guard var current = drawing else { return }
-        if case .pencil(let points) = current.shape {
-            current.shape = .pencil(points + [point])
+        if case .pencil = current.shape {
+            guard let last = stroke.last, last != point else { return }
+            stroke.append(point)
+            let padding = current.style.lineWidth / 2 + 3
+            preview.setNeedsDisplay(SelectionGeometry.rect(from: last, to: point).insetBy(dx: -padding, dy: -padding))
+            return
         } else {
             current.shape = shape(for: tool, from: dragStart, to: point, shift: event.modifierFlags.contains(.shift))
         }
         drawing = current
-        needsDisplay = true
+        if usesPreview { preview.needsDisplay = true } else { needsDisplay = true }
     }
 
     override func mouseUp(with event: NSEvent) {
         lastMovePoint = nil
-        defer { drawing = nil; needsDisplay = true }
+        defer {
+            if usesPreview { preview.removeFromSuperview() }
+            drawing = nil
+            needsDisplay = true
+        }
         // 太小的元素视为误点，不保留
-        guard let current = drawing, isMeaningful(current.shape) else { return }
+        guard var current = drawing else { return }
+        if case .pencil = current.shape {
+            current.shape = .pencil(stroke)
+            stroke = []
+        }
+        guard isMeaningful(current.shape) else { return }
         document.add(current)
         changed()
     }
@@ -243,7 +277,7 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         var items = document.items
-        if let drawing { items.append(drawing) }
+        if let drawing, !usesPreview { items.append(drawing) }
         renderer.draw(items, in: context)
 
         // 选中的元素画虚线框
@@ -253,6 +287,18 @@ final class AnnotationCanvas: NSView, NSTextFieldDelegate {
             NSColor.white.setStroke()
             frame.stroke()
         }
+    }
+}
+
+/// 单独的图层只刷新正在操作的图形，不拦截鼠标。
+private final class DrawingPreview: NSView {
+    var paint: ((CGContext) -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        paint?(context)
     }
 }
 
