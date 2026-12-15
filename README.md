@@ -1,10 +1,11 @@
-<h1 align="center">xTools</h1>
+<h1 align="center">xTools · macOS 效率工具箱</h1>
 
 <p align="center">
-  macOS 菜单栏工具箱，集截图标注、贴图、粘贴板历史、文字识别、录屏、窗口分屏和访达扩展于一处。
+  用 Swift 和 AppKit 开发的原生 Mac 菜单栏应用。按 F5 截图标注、T 贴图，按 F7 搜索剪贴板历史。还支持 OCR 文字识别、二维码读取、录屏、窗口分屏和访达扩展。
 </p>
 
 <p align="center">
+  <a href="README.en.md">English</a> · <a href="https://wymanlee01.github.io/xTools/">官网</a> ·
   <a href="https://github.com/wymanlee01/xTools/releases/latest"><strong>下载最新版</strong></a> ·
   <a href="#安装">安装说明</a> ·
   <a href="tools/mac-toolbox/README.md#当前功能">完整使用指南</a> ·

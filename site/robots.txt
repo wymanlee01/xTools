@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://wymanlee01.github.io/xTools/sitemap.xml
