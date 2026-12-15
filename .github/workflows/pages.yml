@@ -25,6 +25,17 @@ jobs:
         with:
           persist-credentials: false
       - run: cp -R docs/images site/images
+      - name: Generate a plain-text sitemap from the XML URL list
+        shell: python
+        run: |
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          root = ElementTree.parse("site/sitemap.xml")
+          urls = [node.text for node in root.findall("{*}url/{*}loc")]
+          if not urls or not all(url and url.startswith("https://wymanlee01.github.io/xTools/") for url in urls):
+              raise ValueError("Expected xTools Pages URLs in sitemap.xml")
+          Path("site/sitemap.txt").write_text("\n".join(urls) + "\n", encoding="utf-8")
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
