@@ -1,8 +1,7 @@
 import AppKit
 import ToolboxCore
 
-/// OCR 结果窗口，布局按 iShot 的界面：750×550、可调大小
-/// 上方“识别结果”文本框；左下五个开关；右下“拷贝 / 拷贝后退出 / 翻译”
+/// 可编辑的 OCR 结果窗口
 @MainActor
 final class OCRWindowController: NSWindowController, NSWindowDelegate {
     var onCancel: (() -> Void)?
@@ -11,30 +10,23 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
     private let cancelButton = NSButton(title: "取消识别", target: nil, action: nil)
     private var copyButtons: [NSButton] = []
     private var loadingTimer: Timer?
-    private let settings: OCRSettings
     private let pasteboard: PasteboardService
-    /// 识别出的原文（连续识别时累加），显示时再按开关处理
-    private var rawText = ""
 
     private let textView = NSTextView()
     private let spinner = NSProgressIndicator()
-    private var joinBox: NSButton!
-    private var englishBox: NSButton!
     private var targets: [AnyObject] = []
 
-    init(settings: OCRSettings, pasteboard: PasteboardService) {
-        self.settings = settings
+    init(pasteboard: PasteboardService) {
         self.pasteboard = pasteboard
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 750, height: 550),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "OCR 窗口"
-        window.minSize = CGSize(width: 750, height: 550)
+        window.title = "OCR 识别结果"
+        window.contentMinSize = CGSize(width: 440, height: 280)
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)
         window.delegate = self
         buildLayout()
-        window.level = settings.keepOnTop ? .floating : .normal
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -55,12 +47,11 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
         present()
     }
 
-    /// 显示识别结果；“连续识别模式”下追加到原有内容后面
     func show(_ text: String) {
         finishLoading()
         status.stringValue = text.isEmpty ? "没有识别到文字，请重新框选" : "识别完成"
-        rawText = settings.continuous && !rawText.isEmpty ? rawText + "\n" + text : text
-        refreshText()
+        textView.string = text
+        copyButtons.forEach { $0.isEnabled = !text.isEmpty }
         present()
     }
 
@@ -87,41 +78,27 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    /// 按“取消换行”“强制英文符号”处理后显示
-    private func refreshText() {
-        var text = rawText
-        if joinBox.state == .on { text = TextRecognizer.joinLines(text) }
-        if englishBox.state == .on { text = TextRecognizer.englishSymbols(text) }
-        textView.string = text
-        copyButtons.forEach { $0.isEnabled = !text.isEmpty }
-    }
-
     private func copyText() {
         pasteboard.write(string: textView.string, source: "ocr")
     }
 
-    // MARK: - 布局（坐标取自原版界面，原点在左下）
+    // MARK: - 布局
 
     private func buildLayout() {
         guard let root = window?.contentView else { return }
-        let title = NSTextField(labelWithString: "识别结果:")
-        title.font = .systemFont(ofSize: 15)
-        title.frame = CGRect(x: 30, y: 485, width: 351, height: 22)
-        title.autoresizingMask = [.minYMargin]
-        status.frame = CGRect(x: 155, y: 485, width: 400, height: 22)
+        status.frame = CGRect(x: 20, y: 509, width: 570, height: 20)
         status.font = .systemFont(ofSize: 12)
         status.textColor = .secondaryLabelColor
         status.autoresizingMask = [.width, .minYMargin]
         root.addSubview(status)
-        cancelButton.frame = CGRect(x: 600, y: 482, width: 120, height: 28)
+        cancelButton.frame = CGRect(x: 610, y: 506, width: 120, height: 28)
         cancelButton.bezelStyle = .rounded
         cancelButton.autoresizingMask = [.minXMargin, .minYMargin]
         cancelButton.isHidden = true
         bind(cancelButton) { [weak self] _ in self?.onCancel?() }
         root.addSubview(cancelButton)
-        root.addSubview(title)
 
-        let scroll = NSScrollView(frame: CGRect(x: 30, y: 125, width: 690, height: 355))
+        let scroll = NSScrollView(frame: CGRect(x: 20, y: 64, width: 710, height: 430))
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
         scroll.autoresizingMask = [.width, .height]
@@ -129,62 +106,31 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
         textView.autoresizingMask = [.width]
         textView.font = .systemFont(ofSize: 14)
         textView.isRichText = false
-        textView.textContainerInset = CGSize(width: 6, height: 6)
+        textView.textContainerInset = CGSize(width: 10, height: 10)
         scroll.documentView = textView
         root.addSubview(scroll)
 
         spinner.style = .spinning
         spinner.isDisplayedWhenStopped = false
-        spinner.frame = CGRect(x: 359, y: 285, width: 32, height: 32)
+        spinner.frame = CGRect(x: 359, y: 263, width: 32, height: 32)
         spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
         root.addSubview(spinner)
 
-        // 左下开关
-        func checkbox(_ title: String, _ frame: CGRect, _ isOn: Bool, _ action: @escaping (Bool) -> Void) -> NSButton {
-            let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-            box.frame = frame
-            box.state = isOn ? .on : .off
-            bind(box) { action(($0 as? NSButton)?.state == .on) }
-            root.addSubview(box)
-            return box
-        }
-        _ = checkbox("连续识别模式", CGRect(x: 34, y: 89, width: 140, height: 18), settings.continuous) { [weak self] in
-            self?.settings.store.set($0, for: "window.continuous")
-        }
-        _ = checkbox("固定区域模式", CGRect(x: 34, y: 58, width: 140, height: 18), settings.fixedRegion) { [weak self] in
-            self?.settings.store.set($0, for: "window.fixedRegion")
-        }
-        joinBox = checkbox("取消换行", CGRect(x: 34, y: 27, width: 140, height: 18), settings.joinLines) { [weak self] in
-            self?.settings.store.set($0, for: "joinLines")
-            self?.refreshText()
-        }
-        _ = checkbox("窗口置顶", CGRect(x: 193, y: 89, width: 127, height: 18), settings.keepOnTop) { [weak self] in
-            self?.settings.store.set($0, for: "window.keepOnTop")
-            self?.window?.level = $0 ? .floating : .normal
-        }
-        englishBox = checkbox("强制英文符号", CGRect(x: 194, y: 58, width: 124, height: 18), settings.englishSymbols) { [weak self] in
-            self?.settings.store.set($0, for: "window.englishSymbols")
-            self?.refreshText()
-        }
-
-        // 右下按钮
-        func button(_ title: String, _ y: CGFloat, enabled: Bool = true, _ action: @escaping () -> Void) {
+        func button(_ title: String, _ x: CGFloat, _ action: @escaping () -> Void) {
             let button = NSButton(title: title, target: nil, action: nil)
             button.bezelStyle = .rounded
             button.controlSize = .large
-            button.frame = CGRect(x: 586, y: y, width: 134, height: 32)
+            button.frame = CGRect(x: x, y: 16, width: 124, height: 32)
             button.autoresizingMask = [.minXMargin]
-            button.isEnabled = enabled
-            if enabled { copyButtons.append(button) }
+            copyButtons.append(button)
             bind(button) { _ in action() }
             root.addSubview(button)
         }
-        button("拷贝", 78) { [weak self] in self?.copyText() }
-        button("拷贝后退出", 44) { [weak self] in
+        button("拷贝", 474) { [weak self] in self?.copyText() }
+        button("拷贝后退出", 606) { [weak self] in
             self?.copyText()
             self?.close()
         }
-        button("翻译（开发中）", 10, enabled: false) {}
     }
 
     private func bind(_ control: NSControl, _ handler: @escaping (NSControl) -> Void) {

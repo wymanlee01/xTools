@@ -53,11 +53,13 @@ enum ScreenCapturer {
     static func visibleWindows() -> [VisibleWindow] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
-        let myPid = ProcessInfo.processInfo.processIdentifier
+        return selectableWindows(from: list)
+    }
 
+    // 列表在创建截图遮罩之前获取，保留 xTools 自己的设置、OCR 和贴图窗口。
+    static func selectableWindows(from list: [[String: Any]]) -> [VisibleWindow] {
         return list.compactMap { info in
-            // 排除自己的遮罩窗口
-            guard let pid = info[kCGWindowOwnerPID as String] as? Int32, pid != myPid,
+            guard let pid = info[kCGWindowOwnerPID as String] as? Int32,
                   let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict) else { return nil }
             let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier

@@ -1,5 +1,6 @@
 import Foundation
 import CoreImage
+import OSLog
 import Vision
 
 /// 文字识别，参数照 iShot（NSImage ocrFromImage: / analysisQRCode:）：
@@ -23,6 +24,7 @@ public final class RecognitionCancellation: @unchecked Sendable {
 }
 
 public enum TextRecognizer {
+    static let log = Logger(subsystem: "io.github.wymanlee01.xtools", category: "OCR")
     private static let qrContext = CIContext(options: [.cacheIntermediates: false])
     public static let languages = ["zh-Hans", "zh-Hant", "en-US", "fr-FR", "it-IT", "de-DE", "es-ES", "pt-BR"]
 
@@ -41,10 +43,15 @@ public enum TextRecognizer {
 
     public static func recognize(_ image: CGImage, cancellation: RecognitionCancellation? = nil) -> Result {
         guard cancellation?.isCancelled != true else { return .lines([]) }
+        let start = ContinuousClock.now
         let codes = qrCodes(in: image)
+        let qrEnd = ContinuousClock.now
+        log.debug("二维码检测耗时 \(start.duration(to: qrEnd).description, privacy: .public)")
         if !codes.isEmpty { return .qrCodes(codes) }
         guard cancellation?.isCancelled != true else { return .lines([]) }
-        return .lines(textLines(in: image, cancellation: cancellation))
+        let lines = textLines(in: image, cancellation: cancellation)
+        log.debug("文字识别耗时 \(qrEnd.duration(to: .now).description, privacy: .public)")
+        return .lines(lines)
     }
 
     static func qrCodes(in image: CGImage) -> [String] {

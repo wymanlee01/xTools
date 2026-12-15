@@ -25,6 +25,8 @@ final class AnnotationToolbar: NSView {
     private(set) var activeTool: AnnotationTool?
     private(set) var style = AnnotationStyle()
 
+    private var strokeSize: CGFloat = 10
+    private var otherSize = AnnotationStyle().size
     private let shortcuts: ToolShortcuts
     private let mainBar = BarView()
     private let styleBar = StyleBar()
@@ -81,6 +83,11 @@ final class AnnotationToolbar: NSView {
     }
 
     func select(tool: AnnotationTool) {
+        if let activeTool {
+            if activeTool.usesLineWidth { strokeSize = style.size }
+            else { otherSize = style.size }
+        }
+        style.size = tool.usesLineWidth ? strokeSize : otherSize
         activeTool = tool
         for (t, button) in toolButtons { button.isOn = t == tool }
         styleBar.configure(for: tool, style: style)

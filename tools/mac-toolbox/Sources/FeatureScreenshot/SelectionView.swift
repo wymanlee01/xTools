@@ -16,6 +16,7 @@ final class SelectionView: NSView {
     private var hoverWindow: CGRect?
     /// 当前光标位置，放大镜跟着它画
     private var cursor: CGPoint?
+    private let magnifier: MagnifierView
 
     // 拖拽状态：新建选区 / 移动选区 / 拖动手柄，同时只有一种
     private var dragStart: CGPoint?
@@ -46,16 +47,12 @@ final class SelectionView: NSView {
     /// 选了标注工具后才创建；创建后选区锁定，不能再移动和调整
     private var canvas: AnnotationCanvas?
 
-    /// 还没定下选区、或正在拖拽时才显示放大镜
-    private var showsMagnifier: Bool {
-        cursor != nil && canvas == nil && (selection == nil || dragStart != nil || activeHandle != nil)
-    }
-
     private var isDragging: Bool { dragStart != nil || moveOffset != nil || activeHandle != nil }
 
     init(frozen: FrozenScreen, windowRects: [CGRect], shortcuts: ToolShortcuts, settings: ScreenshotSettings,
          purpose: CapturePurpose?, session: CaptureSession) {
         self.frozen = frozen
+        magnifier = MagnifierView(frozen: frozen)
         self.purpose = purpose
         self.shortcuts = shortcuts
         self.settings = settings
@@ -67,6 +64,7 @@ final class SelectionView: NSView {
                                        owner: self, userInfo: nil))
         toolbar.isHidden = true
         toolbar.onAction = { [weak self] action in self?.handleToolbar(action) }
+        addSubview(magnifier)
         addSubview(toolbar)
     }
 
@@ -79,6 +77,7 @@ final class SelectionView: NSView {
         selection = nil
         hoverWindow = nil
         cursor = nil
+        magnifier.isHidden = true
         toolbar.isHidden = true
         needsDisplay = true
     }
@@ -136,15 +135,12 @@ final class SelectionView: NSView {
         // 选区定下后鼠标移动不改变画面（放大镜、十字线、窗口高亮都只在框选前出现），
         // 不再每动一下就重画整屏遮罩，否则在工具栏上移动、点击会卡
         guard selection == nil else { return }
+        magnifier.show(at: point, in: bounds)
         guard previousWindow == hoverWindow, let previous else { needsDisplay = true; return }
+        guard settings.crosshair else { return }
         for location in [previous, point] {
-            if showsMagnifier {
-                setNeedsDisplay(Magnifier.frame(near: location, in: bounds).insetBy(dx: -6, dy: -6))
-            }
-            if settings.crosshair {
-                setNeedsDisplay(CGRect(x: 0, y: location.y - 2, width: bounds.width, height: 4))
-                setNeedsDisplay(CGRect(x: location.x - 2, y: 0, width: 4, height: bounds.height))
-            }
+            setNeedsDisplay(CGRect(x: 0, y: location.y - 2, width: bounds.width, height: 4))
+            setNeedsDisplay(CGRect(x: location.x - 2, y: 0, width: 4, height: bounds.height))
         }
     }
 
@@ -174,6 +170,7 @@ final class SelectionView: NSView {
         guard isDragging else { return }
         let point = SelectionGeometry.clamp(convert(event.locationInWindow, from: nil), in: bounds)
         cursor = point
+        if moveOffset == nil { magnifier.show(at: point, in: bounds) }
         if let handle = activeHandle {
             selection = SelectionGeometry.resize(rectBeforeResize, handle: handle, to: point)
         } else if let offset = moveOffset, let rect = selection {
@@ -196,6 +193,7 @@ final class SelectionView: NSView {
             dragStart = nil
             moveOffset = nil
             activeHandle = nil
+            magnifier.isHidden = true
             updateCursor(at: convert(event.locationInWindow, from: nil))
             layoutToolbar()
             needsDisplay = true
@@ -267,7 +265,6 @@ final class SelectionView: NSView {
         if canvas == nil {
             guard let base = baseImage() else { return }
             let canvas = AnnotationCanvas(frame: selection, baseImage: base)
-            canvas.style = toolbar.style
             canvas.onChange = { [weak self] in self?.refreshUndoState() }
             // 选中已有元素：工具栏回显它的样式，之后改样式就作用到它
             canvas.onSelectionChange = { [weak self, weak canvas] style in
@@ -281,6 +278,7 @@ final class SelectionView: NSView {
         }
         canvas?.tool = tool
         toolbar.select(tool: tool)
+        canvas?.style = toolbar.style
         layoutToolbar()
         needsDisplay = true
     }
@@ -420,6 +418,8 @@ final class SelectionView: NSView {
     // MARK: - 绘制
 
     override func draw(_ dirtyRect: NSRect) {
+        // 先清除透明遮罩上的旧十字线和选框，再叠加半透明颜色。
+        NSGraphicsContext.current?.cgContext.clear(dirtyRect)
         // 选区以外压暗
         let highlight = selection ?? hoverWindow
         let mask = NSBezierPath(rect: bounds)
@@ -442,9 +442,6 @@ final class SelectionView: NSView {
             NSColor.systemBlue.withAlphaComponent(0.6).setFill()
             CGRect(x: 0, y: cursor.y.rounded() - 0.5, width: bounds.width, height: 1).fill()
             CGRect(x: cursor.x.rounded() - 0.5, y: 0, width: 1, height: bounds.height).fill()
-        }
-        if showsMagnifier, let cursor {
-            Magnifier.draw(image: frozen.image, cursor: cursor, viewBounds: bounds, scale: frozen.scale)
         }
     }
 

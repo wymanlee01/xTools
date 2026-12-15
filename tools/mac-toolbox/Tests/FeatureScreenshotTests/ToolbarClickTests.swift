@@ -5,6 +5,24 @@ import ToolboxCore
 
 @MainActor
 struct ToolbarClickTests {
+    @Test func 描边工具默认大小为十且与其他工具独立() {
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.toolbar.\(UUID())")!)
+        let toolbar = AnnotationToolbar(shortcuts: ToolShortcuts(settings: store))
+        for tool in [AnnotationTool.rectangle, .ellipse, .line, .arrow, .pencil] {
+            toolbar.select(tool: tool)
+            #expect(toolbar.style.size == 10)
+        }
+        var custom = toolbar.style
+        custom.size = 15
+        toolbar.show(style: custom)
+        for tool in [AnnotationTool.text, .step, .mosaic, .highlight] {
+            toolbar.select(tool: tool)
+            #expect(toolbar.style.size == 20)
+        }
+        toolbar.select(tool: .line)
+        #expect(toolbar.style.size == 15)
+    }
+
     final class DragReceiver: NSView {
         var forwardedDrags = 0
         override func mouseDragged(with event: NSEvent) { forwardedDrags += 1 }
@@ -60,5 +78,52 @@ struct ToolbarClickTests {
         view.mouseDragged(with: try mouse(.leftMouseDragged))
         #expect(!toolbar.isHidden)
         #expect(view.selection == selection)
+    }
+
+    @Test func 连续移动后遮罩与单帧重绘一致且松手隐藏放大镜() throws {
+        let screen = try #require(NSScreen.main)
+        let context = try #require(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(context.makeImage())
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.toolbar.\(UUID())")!)
+        store.set(true, for: "crosshair")
+        let settings = ScreenshotSettings(store: store)
+        let shortcuts = ToolShortcuts(settings: store)
+        let session = CaptureSession(screens: [], windows: [], shortcuts: shortcuts, settings: settings) { _, _ in }
+        let view = SelectionView(frozen: FrozenScreen(screen: screen, image: image), windowRects: [],
+                                 shortcuts: shortcuts, settings: settings, purpose: nil, session: session)
+        view.frame.size = CGSize(width: 400, height: 400)
+        let lens = try #require(view.subviews.compactMap { $0 as? MagnifierView }.first)
+        let bitmap = try #require(CGContext(data: nil, width: 400, height: 400, bitsPerComponent: 8, bytesPerRow: 1600,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        var previous: CGPoint?
+        for point in [CGPoint(x: 40, y: 300), CGPoint(x: 48, y: 297), CGPoint(x: 380, y: 20)] {
+            view.mouseMoved(with: try mouse(.mouseMoved, point))
+            #expect(!lens.isHidden && lens.frame == Magnifier.frame(near: point, in: view.bounds))
+            bitmap.saveGState()
+            if let previous {
+                bitmap.clip(to: [previous, point].flatMap {
+                    [CGRect(x: 0, y: $0.y - 2, width: 400, height: 4),
+                     CGRect(x: $0.x - 2, y: 0, width: 4, height: 400)]
+                })
+            }
+            view.draw(view.bounds)
+            bitmap.restoreGState()
+            previous = point
+        }
+        let data = try #require(bitmap.data)
+        let incremental = Data(bytes: data, count: 400 * 1600)
+        bitmap.clear(view.bounds)
+        view.draw(view.bounds)
+        let matches = incremental == Data(bytes: data, count: 400 * 1600)
+        #expect(matches)
+        view.mouseDown(with: try mouse(.leftMouseDown))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, CGPoint(x: 120, y: 150)))
+        #expect(!lens.isHidden)
+        view.mouseUp(with: try mouse(.leftMouseUp, CGPoint(x: 120, y: 150)))
+        #expect(lens.isHidden)
     }
 }

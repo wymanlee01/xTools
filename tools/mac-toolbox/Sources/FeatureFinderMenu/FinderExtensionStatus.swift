@@ -4,6 +4,8 @@ import FinderSync
 
 /// 访达扩展的开启状态、登记和重启
 enum FinderExtensionStatus {
+    static let didConnect = Notification.Name("xTools.finder.didConnect")
+
     /// 打包时扩展放在 xTools.app/Contents/PlugIns/ 下的名字（见 scripts/bundle.sh）
     static let bundleName = "xToolsFinder.appex"
 

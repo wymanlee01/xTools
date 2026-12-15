@@ -19,6 +19,8 @@ public enum AnnotationTool: Int, CaseIterable {
         }
     }
 
+    var usesLineWidth: Bool { [.rectangle, .ellipse, .line, .arrow, .pencil].contains(self) }
+
     /// 拖出一个矩形范围来画的工具
     var isBoxShaped: Bool { [.rectangle, .ellipse, .mosaic, .highlight].contains(self) }
 }

@@ -5,6 +5,15 @@ import ToolboxCore
 struct FinderMenuSettings {
     let store: SettingsStore
 
+    /// 首次启动时扩展已开启也记为已检查，避免用户主动关闭后再次弹窗。
+    @MainActor
+    func shouldShowExtensionGuide(enabled: Bool) -> Bool {
+        let key = "extensionGuideChecked"
+        guard !store.bool(key, default: false) else { return false }
+        store.set(true, for: key)
+        return !enabled
+    }
+
     /// 常用目录（「复制到 ▸」「移动到 ▸」），默认：下载、桌面、文稿
     var favorites: [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import FeatureScreenshot
 
@@ -29,6 +30,20 @@ struct SelectionGeometryTests {
                                               primaryScreenHeight: 1000,
                                               screenFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1000))
         #expect(rect == CGRect(x: 60, y: 700, width: 300, height: 200))
+    }
+
+    @Test func 窗口识别保留本进程可见窗口并过滤透明窗口() {
+        let frame = CGRect(x: 80, y: 60, width: 750, height: 550)
+        let window: [String: Any] = [
+            kCGWindowOwnerPID as String: ProcessInfo.processInfo.processIdentifier,
+            kCGWindowBounds as String: frame.dictionaryRepresentation,
+            kCGWindowLayer as String: 0,
+            kCGWindowAlpha as String: 1.0
+        ]
+        var transparent = window
+        transparent[kCGWindowAlpha as String] = 0.0
+        let windows = ScreenCapturer.selectableWindows(from: [transparent, window])
+        #expect(windows.map(\.frame) == [frame])
     }
 
     @Test func 窗口识别排除程序坞的整屏透明窗口() {

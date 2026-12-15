@@ -11,8 +11,7 @@ public final class OCRModule: ToolModule, OCRService {
     private var context: ToolContext?
     private var settings: OCRSettings?
     private var window: OCRWindowController?
-    /// 上一次识别的区域（固定区域模式下直接再截这里）
-    private var lastFrame: CGRect?
+    private var warmup: Task<Bool, Never>?
     private var recognitionID = UUID()
     private var recognition: Task<Void, Never>?
     private var timeout: Task<Void, Never>?
@@ -38,9 +37,12 @@ public final class OCRModule: ToolModule, OCRService {
         settings = OCRSettings(store: context.settings.scoped(id))
         context.services.register(OCRService.self, self)
         registerHotkey()
+        if warmup == nil { warmup = OCRWarmup.schedule() }
     }
 
     public func stop() {
+        warmup?.cancel()
+        warmup = nil
         cancelRecognition()
         window?.close()
         context?.hotkeys.unregisterAll(owner: id)
@@ -67,16 +69,8 @@ public final class OCRModule: ToolModule, OCRService {
         }
     }
 
-    /// 全局快捷键：框选后识别；固定区域模式下直接识别上次的区域
     private func startOCR() {
         guard let capture = context?.services.resolve(CaptureService.self) else { return }
-        if settings?.fixedRegion == true, let lastFrame {
-            capture.captureRegion(lastFrame) { [weak self] result in
-                guard let result else { return }
-                self?.recognize(image: result.image, frame: result.frame)
-            }
-            return
-        }
         capture.selectRegion(purpose: .ocr) { [weak self] result in
             guard let result else { return }
             self?.recognize(image: result.image, frame: result.frame)
@@ -87,16 +81,17 @@ public final class OCRModule: ToolModule, OCRService {
 
     public func recognize(image: CGImage, frame: CGRect?) {
         guard let settings, let board = context?.pasteboard else { return }
+        warmup?.cancel()
+        warmup = nil
         cancelRecognition()
         let token = recognitionID
         let cancellation = RecognitionCancellation()
         self.cancellation = cancellation
-        if let frame { lastFrame = frame }
         let showWindow = !settings.copyWithoutWindow
         let request = settings.alwaysCopy || !showWindow ? board.beginWrite() : nil
         if showWindow {
             if window == nil, let pasteboard = context?.pasteboard {
-                window = OCRWindowController(settings: settings, pasteboard: pasteboard)
+                window = OCRWindowController(pasteboard: pasteboard)
                 window?.onCancel = { [weak self] in self?.cancelRecognition(); self?.window?.showStatus("已取消识别") }
                 window?.onClose = { [weak self] in self?.cancelRecognition() }
             }
@@ -136,15 +131,14 @@ public final class OCRModule: ToolModule, OCRService {
 
     private func deliver(_ text: String, showWindow: Bool, request: PasteboardService.WriteRequest?) {
         guard let settings else { return }
-        var output = settings.joinLines ? TextRecognizer.joinLines(text) : text
-        if settings.englishSymbols { output = TextRecognizer.englishSymbols(output) }
+        let output = settings.joinLines ? TextRecognizer.joinLines(text) : text
         var copied = false
         if !output.isEmpty, let request, let board = context?.pasteboard, board.isCurrent(request) {
             board.write(string: output, source: id)
             copied = true
         }
         if showWindow {
-            window?.show(text)
+            window?.show(output)
         } else if text.isEmpty {
             HUD.show("没有识别到文字")
         } else if copied {

@@ -10,9 +10,9 @@ enum FinderMenuSettingsPage {
         let page = SettingsForm(title: "访达菜单")
         let rebuild = { [weak page] in page?.replace(with: build(settings: settings, onChange: onChange)) }
         let status = page.section("扩展")
-        let enabled = FinderExtensionStatus.isEnabled
-        let controls = status.actions([(enabled ? "管理扩展…" : "前往开启…", { FinderExtensionStatus.openManagement() }), ("刷新", { rebuild() })])
-        status.row(enabled ? "访达扩展已开启" : "访达扩展未开启", control: controls, width: 220)
+        let row = FinderExtensionRow()
+        status.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: status.widthAnchor, constant: -28).isActive = true
 
         let templates = page.section("新建文件")
         let builtins = FinderTemplates.builtins
@@ -82,5 +82,53 @@ enum FinderMenuSettingsPage {
                 try FileManager.default.copyItem(at: file, to: FileOps.uniqueURL(for: file.lastPathComponent, in: folder))
             }
         } catch { HUD.show("添加模板失败：\(error.localizedDescription)") }
+    }
+}
+
+/// 只更新状态行，保留当前滚动位置和模板选择。
+@MainActor
+final class FinderExtensionRow: NSStackView {
+    private let icon = NSImageView()
+    private let title = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "开启后，在文件夹空白处右键即可新建 TXT 等文件。")
+    private let action = NSButton(title: "", target: nil, action: nil)
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .horizontal
+        alignment = .centerY
+        spacing = 10
+        heightAnchor.constraint(equalToConstant: 54).isActive = true
+        title.font = .systemFont(ofSize: 13, weight: .medium)
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+        let labels = NSStackView(views: [title, hint])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 3
+        labels.detachesHiddenViews = true
+        action.target = self
+        action.action = #selector(openSettings)
+        [icon, labels, NSView(), action].forEach { addArrangedSubview($0) }
+        for name in [NSApplication.didBecomeActiveNotification, NSWindow.didBecomeKeyNotification, FinderExtensionStatus.didConnect] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refresh(_:)), name: name, object: nil)
+        }
+        update(enabled: FinderExtensionStatus.isEnabled)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func openSettings() { FinderExtensionStatus.openManagement() }
+
+    @objc private func refresh(_ notification: Notification) {
+        update(enabled: FinderExtensionStatus.isEnabled)
+    }
+
+    func update(enabled: Bool) {
+        icon.image = NSImage(systemSymbolName: enabled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill", accessibilityDescription: nil)
+        icon.contentTintColor = enabled ? .systemGreen : .systemOrange
+        title.stringValue = enabled ? "访达扩展已开启" : "访达扩展未开启"
+        hint.isHidden = enabled
+        action.title = enabled ? "管理扩展…" : "前往开启…"
     }
 }

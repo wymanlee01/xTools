@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import struct SwiftUI.Path
 import ToolboxCore
 import UniformTypeIdentifiers
 
@@ -27,7 +28,7 @@ enum DoubleClickAction: Int, CaseIterable {
     var title: String { ["无动作", "贴图", "OCR", "保存至本地", "保存至剪切板", "保存至本地和剪切板"][rawValue] }
 }
 
-/// 截图模块的设置，键名都在 “screenshot.” 下，默认值取自 iShot 的默认设置
+/// 截图模块的设置，键名都在 “screenshot.” 下
 struct ScreenshotSettings {
     let store: SettingsStore
 
@@ -40,14 +41,14 @@ struct ScreenshotSettings {
     var crosshair: Bool { store.bool("crosshair", default: false) }
     var rightClickExit: Bool { store.bool("rightClickExit", default: true) }
     var addShadow: Bool { store.bool("addShadow", default: true) }
-    var shadowSize: Double { store.double("shadowSize", default: 18) }
+    var shadowSize: Double { store.double("shadowSize", default: 4) }
     var shadowColor: NSColor {
         let parts = store.string("shadowColor", default: "0,0,0,0.3").split(separator: ",").compactMap { Double($0) }
         guard parts.count == 4 else { return NSColor.black.withAlphaComponent(0.3) }
         return NSColor(srgbRed: parts[0], green: parts[1], blue: parts[2], alpha: parts[3])
     }
     var addCorner: Bool { store.bool("addCorner", default: true) }
-    var cornerSize: Double { store.double("cornerSize", default: 18) }
+    var cornerSize: Double { store.double("cornerSize", default: 16) }
 
     // 保存
     var format: ImageFormat { ImageFormat(rawValue: store.string("format", default: "png")) ?? .png }
@@ -57,7 +58,7 @@ struct ScreenshotSettings {
     }
     /// 普通质量：按 1 倍像素输出（默认高清，同 iShot nomalQualityImage = false）
     var normalQuality: Bool { store.bool("normalQuality", default: false) }
-    var playSound: Bool { store.bool("playSound", default: true) }
+    var playSound: Bool { store.bool("playSound", default: false) }
     var alsoCopy: Bool { store.bool("alsoCopy", default: false) }
     var genericRGB: Bool { store.bool("genericRGB", default: true) }
 
@@ -116,9 +117,10 @@ enum ScreenshotOutput {
               let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let r = min(radius, CGFloat(min(w, h)) / 2)
-        context.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil))
+        let rect = CGRect(x: 0, y: 0, width: w, height: h)
+        context.addPath(Path(roundedRect: rect, cornerRadius: r, style: .continuous).cgPath)
         context.clip()
-        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        context.draw(image, in: rect)
         return context.makeImage()
     }
 

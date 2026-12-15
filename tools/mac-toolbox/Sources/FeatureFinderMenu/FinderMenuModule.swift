@@ -23,8 +23,28 @@ public final class FinderMenuModule: ToolModule {
 
     public init() {}
 
-    /// 菜单栏里没有入口，功能都在访达右键菜单里
-    public func menuItems() -> [NSMenuItem] { [] }
+    public func menuItems() -> [NSMenuItem] {
+        guard !FinderExtensionStatus.isEnabled else { return [] }
+        let item = NSMenuItem(title: "开启访达右键功能…", action: #selector(openExtensionSettings), keyEquivalent: "")
+        item.target = self
+        item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        return [item]
+    }
+
+    @objc private func openExtensionSettings() {
+        FinderExtensionStatus.openManagement()
+    }
+
+    private func showExtensionGuideIfNeeded() {
+        guard settings?.shouldShowExtensionGuide(enabled: FinderExtensionStatus.isEnabled) == true else { return }
+        let alert = NSAlert()
+        alert.messageText = "开启访达右键功能"
+        alert.informativeText = "开启后，在文件夹空白处右键即可新建 TXT、Word、Excel 文件，也可以剪切文件、拷贝路径。\n\n请在系统设置的「访达」扩展中开启 xTools。"
+        alert.addButton(withTitle: "前往开启")
+        alert.addButton(withTitle: "暂不开启").keyEquivalent = "\u{1b}"
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { openExtensionSettings() }
+    }
 
     public func start(context: ToolContext) {
         self.context = context
@@ -40,15 +60,17 @@ public final class FinderMenuModule: ToolModule {
         })
         watchTemplateFolder()
         // 登记扩展要几百毫秒，放到后台；登记完让已在运行的扩展报到
-        DispatchQueue.global().async {
+        DispatchQueue.global().async { [weak self] in
             FinderExtensionStatus.register()
             FinderChannel.post(FinderChannel.ping)
+            DispatchQueue.main.async { [weak self] in self?.showExtensionGuideIfNeeded() }
         }
     }
 
     public func stop() {
         observers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         observers = []
+        settings = nil
         templateWatcher?.cancel()
         templateWatcher = nil
         FinderChannel.post(FinderChannel.config, FinderConfig(version: appVersion, running: false))
@@ -68,6 +90,7 @@ public final class FinderMenuModule: ToolModule {
 
     /// 扩展报到：推送配置；扩展进程还是旧版本时重启它
     private func handle(_ hello: FinderHello) {
+        NotificationCenter.default.post(name: FinderExtensionStatus.didConnect, object: nil)
         pushConfig()
         guard FinderExtensionStatus.needsRestart(extensionVersion: hello.version, appVersion: appVersion,
                                                  restartedAlready: restarted) else { return }

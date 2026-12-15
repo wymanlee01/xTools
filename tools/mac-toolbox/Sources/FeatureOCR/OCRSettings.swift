@@ -15,10 +15,4 @@ struct OCRSettings {
     var alwaysCopy: Bool { store.bool("alwaysCopy", default: false) }
     /// 不打开窗口直接保存到剪切板
     var copyWithoutWindow: Bool { store.bool("copyWithoutWindow", default: false) }
-
-    // 结果窗口里的开关，记住上次的选择
-    var continuous: Bool { store.bool("window.continuous", default: false) }
-    var fixedRegion: Bool { store.bool("window.fixedRegion", default: false) }
-    var keepOnTop: Bool { store.bool("window.keepOnTop", default: false) }
-    var englishSymbols: Bool { store.bool("window.englishSymbols", default: false) }
 }

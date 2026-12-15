@@ -93,8 +93,33 @@ final class FinderExt: FIFinderSync {
 
     private func item(_ title: String, _ symbol: String, _ action: Selector) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        item.image = menuIcon(symbol, appearance: NSApp?.effectiveAppearance ?? NSAppearance.currentDrawing())
         return item
+    }
+
+    /// 访达跨进程复制菜单时可能丢失模板着色，先按当前外观绘制成 2× 位图。
+    private func menuIcon(_ name: String, appearance: NSAppearance) -> NSImage? {
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil),
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32,
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        bitmap.size = NSSize(width: 16, height: 16)
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        let scale = 16 / max(symbol.size.width, symbol.size.height)
+        let width = symbol.size.width * scale
+        let height = symbol.size.height * scale
+        symbol.draw(in: NSRect(x: (16 - width) / 2, y: (16 - height) / 2, width: width, height: height))
+        appearance.performAsCurrentDrawingAppearance {
+            NSColor.labelColor.setFill()
+            NSRect(origin: .zero, size: bitmap.size).fill(using: .sourceIn)
+        }
+        let image = NSImage(size: bitmap.size)
+        image.addRepresentation(bitmap)
+        image.isTemplate = false
+        return image
     }
 
     /// 子菜单：每项的 tag 是在 entries 里的下标；choose 不为空时末尾加一项“弹窗选择”（tag = -1）

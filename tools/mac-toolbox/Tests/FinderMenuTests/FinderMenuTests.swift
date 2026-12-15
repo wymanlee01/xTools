@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import ToolboxCore
 import Testing
 @testable import FeatureFinderMenu
 import FinderMenuShared
@@ -135,5 +136,37 @@ struct FileOpsTests {
         let command = FinderCommand(action: .copyTo, items: ["/a b/c.txt"], directory: "/a b", arg: nil)
         let json = try #require(String(data: JSONEncoder().encode(command), encoding: .utf8))
         #expect(FinderChannel.decode(FinderCommand.self, from: Notification(name: FinderChannel.command, object: json)) == command)
+    }
+}
+
+@MainActor
+struct FinderGuideTests {
+    @Test(arguments: [true, false])
+    func 仅首次启动且未开启扩展时引导(enabled: Bool) throws {
+        let suite = "xtools.finder.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func settings() -> FinderMenuSettings {
+            FinderMenuSettings(store: SettingsStore(defaults: defaults).scoped("finder"))
+        }
+        #expect(settings().shouldShowExtensionGuide(enabled: enabled) == !enabled)
+        #expect(!settings().shouldShowExtensionGuide(enabled: false))
+    }
+
+    @Test func 扩展状态变化后更新引导() throws {
+        _ = NSApplication.shared
+        let row = FinderExtensionRow()
+        let action = try #require(row.arrangedSubviews.compactMap { $0 as? NSButton }.first)
+        let labels = try #require(row.arrangedSubviews.compactMap { $0 as? NSStackView }.first)
+        row.update(enabled: false)
+        let hint = try #require(labels.arrangedSubviews.last)
+        #expect(!hint.isHidden && action.title == "前往开启…")
+        row.update(enabled: true)
+        #expect(hint.isHidden && action.title == "管理扩展…")
+        NotificationCenter.default.post(name: FinderExtensionStatus.didConnect, object: nil)
+        let enabled = FinderExtensionStatus.isEnabled
+        #expect(hint.isHidden == enabled)
+        let module = FinderMenuModule()
+        #expect(module.menuItems().map(\.title) == (enabled ? [] : ["开启访达右键功能…"]))
     }
 }

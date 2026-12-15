@@ -28,11 +28,11 @@ enum Magnifier {
     }
 
     /// 在当前图形上下文中画出放大镜
-    static func draw(image: CGImage, cursor: CGPoint, viewBounds: CGRect, scale: CGFloat) {
+    static func draw(image: CGImage, cursor: CGPoint, viewHeight: CGFloat, scale: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let imageSize = CGSize(width: image.width, height: image.height)
-        let center = pixel(at: cursor, viewHeight: viewBounds.height, scale: scale, imageSize: imageSize)
-        let whole = frame(near: cursor, in: viewBounds)
+        let center = pixel(at: cursor, viewHeight: viewHeight, scale: scale, imageSize: imageSize)
+        let whole = CGRect(x: 0, y: 0, width: size, height: size + infoHeight)
         let zoomBox = CGRect(x: whole.minX, y: whole.maxY - size, width: size, height: size)
 
         // 1. 放大的像素：超出图片的部分留黑
@@ -67,6 +67,10 @@ enum Magnifier {
         let infoBox = CGRect(x: whole.minX, y: whole.minY, width: size, height: infoHeight)
         NSColor.black.withAlphaComponent(0.8).setFill()
         infoBox.fill()
+        // 避免文字超出放大镜的局部重绘范围，移动时留下残影。
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: infoBox)
         guard let color = PixelColor.read(from: image, x: center.x, y: center.y) else { return }
 
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
@@ -82,6 +86,36 @@ enum Magnifier {
         NSBezierPath(rect: swatch).stroke()
         (color.hex as NSString).draw(at: CGPoint(x: left + 18, y: infoBox.minY + 31), withAttributes: white)
         (color.rgb as NSString).draw(at: CGPoint(x: left, y: infoBox.minY + 17), withAttributes: white)
-        ("C 复制 HEX  ⇧C 复制 RGB" as NSString).draw(at: CGPoint(x: left, y: infoBox.minY + 3), withAttributes: gray)
+        ("C HEX  ⇧C RGB" as NSString).draw(at: CGPoint(x: left, y: infoBox.minY + 3), withAttributes: gray)
+    }
+}
+
+/// 放大镜单独合成，移动时无需在遮罩上擦除上一帧。
+final class MagnifierView: NSView {
+    private let frozen: FrozenScreen
+    private var cursor = CGPoint.zero
+
+    init(frozen: FrozenScreen) {
+        self.frozen = frozen
+        super.init(frame: .zero)
+        wantsLayer = true
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(at point: CGPoint, in bounds: CGRect) {
+        cursor = point
+        frame = Magnifier.frame(near: point, in: bounds)
+        isHidden = false
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let superview else { return }
+        NSGraphicsContext.current?.cgContext.clear(dirtyRect)
+        Magnifier.draw(image: frozen.image, cursor: cursor, viewHeight: superview.bounds.height, scale: frozen.scale)
     }
 }

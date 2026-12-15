@@ -11,35 +11,48 @@ struct ScreenshotSettingsTests {
         return ScreenshotSettings(store: SettingsStore(defaults: defaults).scoped("screenshot"))
     }
 
-    @Test func 默认值和iShot一致() {
+    @Test func 截图设置默认值() {
         let settings = makeSettings()
         #expect(settings.captureHotkey?.displayName == "F5")
         #expect(!settings.captureCursor)
         #expect(!settings.crosshair)
         #expect(settings.rightClickExit)
-        #expect(settings.addShadow && settings.shadowSize == 18)
-        #expect(settings.addCorner && settings.cornerSize == 18)
+        #expect(settings.addShadow && settings.shadowSize == 4)
+        #expect(settings.addCorner && settings.cornerSize == 16)
         #expect(settings.format == .png)
-        #expect(settings.playSound && !settings.alsoCopy && settings.genericRGB)
+        #expect(!settings.playSound && !settings.alsoCopy && settings.genericRGB)
         #expect(settings.doubleClickAction == .copy)  // iShot doubleLeftButtonAction = 4
         #expect(settings.tipDelay == 0.5)
     }
 
-    /// 40×20 像素的白图
-    func makeWhite() -> CGImage {
+    func makeWhite(width: Int = 40, height: Int = 20) -> CGImage {
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let context = CGContext(data: nil, width: 40, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()!
+    }
+
+    @Test func 连续圆角在半径处仍平滑过渡() throws {
+        let settings = makeSettings()
+        settings.store.set(false, for: "addShadow")
+        let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: 2)
+        #expect(effects.cornerRadius == 32)
+        let image = ScreenshotOutput.applyEffects(to: makeWhite(width: 200, height: 120), effects: effects)
+        let data = try #require(image.dataProvider?.data)
+        let pixels = try #require(CFDataGetBytePtr(data))
+        // 白底图最外行在普通圆弧的切点已经完全不透明，连续曲线会更晚贴合直边。
+        #expect(pixels[3] == 0)
+        #expect((1...254).contains(pixels[32 * 4 + 3]))
+        #expect(pixels[100 * 4 + 3] == 255)
     }
 
     @Test func 阴影四周留出阴影大小的边() {
         let settings = makeSettings()
-        // 默认阴影 18 点，2 倍图每边多 36 像素
+        // 默认阴影 4 点，2 倍图每边多 8 像素
         let image = ScreenshotOutput.applyEffects(to: makeWhite(), pixelScale: 2, settings: settings)
-        #expect(image.width == 40 + 72 && image.height == 20 + 72)
+        #expect(image.width == 40 + 16 && image.height == 20 + 16)
     }
 
     @Test func 后台效果使用拷贝时的设置快照() {
@@ -48,7 +61,7 @@ struct ScreenshotSettingsTests {
         settings.store.set(false, for: "addShadow")
         settings.store.set(false, for: "addCorner")
         let image = ScreenshotOutput.applyEffects(to: makeWhite(), effects: effects)
-        #expect(image.width == 40 + 72 && image.height == 20 + 72)
+        #expect(image.width == 40 + 16 && image.height == 20 + 16)
     }
 
     @Test func 关掉阴影和圆角时原样输出() {
