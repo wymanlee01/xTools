@@ -37,7 +37,9 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     private var pinButton: NSButton!
     /// 固定面板：点到别处也不收起
     private var keepOpen = false
-    private var keyMonitor: Any?
+    private var localMonitor: Any?
+    private var outsideMonitor: Any?
+    private let resizeGrip = ClipboardResizeGrip(frame: .zero)
     private var searchUpdate: Task<Void, Never>?
     private var pendingKeys: [(ClipboardPanel) -> Void] = []
     private lazy var preview = ClipPreviewPanel()
@@ -85,7 +87,7 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     private func present() {
         makeKeyAndOrderFront(nil)
         makeFirstResponder(search)
-        startKeyMonitor()
+        startMonitoring()
     }
 
     /// 鼠标所在的屏幕
@@ -117,14 +119,16 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         searchUpdate = nil
         pendingKeys.removeAll()
         preview.orderOut(nil)
-        stopKeyMonitor()
+        stopMonitoring()
         orderOut(nil)
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        // 点到别处就收起（固定面板、预览窗口除外）
-        if keepOpen { return }
-        if !preview.isVisible || !preview.isKeyWindow { hide() }
+    // 非激活面板在调整边界时可能暂时失去键盘焦点。只响应实际的外部点击。
+    func dismissIfOutside(_ point: CGPoint) {
+        guard !keepOpen, !inLiveResize, !resizeGrip.isDragging,
+              !frame.insetBy(dx: -6, dy: -6).contains(point),
+              !(preview.isVisible && preview.frame.contains(point)) else { return }
+        hide()
     }
 
     /// 历史变化后刷新列表，尽量保持选中项
@@ -266,6 +270,12 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         countLabel.frame = CGRect(x: 0, y: (Self.footerHeight - 14) / 2, width: w, height: 14)
         countLabel.autoresizingMask = [.width]
         footer.addSubview(countLabel)
+
+        resizeGrip.frame = CGRect(x: w - 32, y: 0, width: 32, height: Self.footerHeight)
+        resizeGrip.autoresizingMask = [.minXMargin, .maxYMargin]
+        resizeGrip.toolTip = "拖动调整窗口大小"
+        resizeGrip.onFinish = { [weak self] size in self?.saveSize?(NSStringFromSize(size)) }
+        root.addSubview(resizeGrip)
     }
 
     private func addGlassBar(to root: NSView, height: CGFloat, atTop: Bool) -> NSView {
@@ -351,18 +361,30 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         return true
     }
 
-    /// ⌘ 组合键和空格预览：面板显示期间用本地监听处理
-    private func startKeyMonitor() {
-        stopKeyMonitor()
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isKeyWindow || self.preview.isKeyWindow else { return event }
+    private func startMonitoring() {
+        stopMonitoring()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
+            self?.dismissIfOutside(event.locationInWindow)
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+            guard let self else { return event }
+            if event.type != .keyDown {
+                if let window = event.window, window !== self, window !== self.preview {
+                    self.dismissIfOutside(window.convertPoint(toScreen: event.locationInWindow))
+                }
+                return event
+            }
+            guard self.isKeyWindow || self.preview.isKeyWindow else { return event }
             return self.handleShortcut(event) ? nil : event
         }
     }
 
-    private func stopKeyMonitor() {
-        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        keyMonitor = nil
+    private func stopMonitoring() {
+        if let localMonitor { NSEvent.removeMonitor(localMonitor) }
+        if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
+        localMonitor = nil
+        outsideMonitor = nil
     }
 
     private func handleShortcut(_ event: NSEvent) -> Bool {

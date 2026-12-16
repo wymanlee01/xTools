@@ -22,7 +22,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     private var startup: Task<Void, Never>?
     private var isStartingCapture: Bool { startup != nil }
     private(set) var copyTask: Task<Void, Never>?
-    private var copyProgress: HUD.Progress?
     private var copyGeneration = UUID()
 
     public init() {}
@@ -46,8 +45,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         copyGeneration = UUID()
         copyTask?.cancel()
         copyTask = nil
-        copyProgress?.close()
-        copyProgress = nil
         context?.hotkeys.unregisterAll(owner: id)
         startup?.cancel()
         startup = nil
@@ -204,7 +201,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
     private func copyInBackground(_ output: CaptureOutput, settings: ScreenshotSettings) {
         guard let pasteboard = context?.pasteboard else { return }
         copyTask?.cancel()
-        copyProgress?.close()
         copyGeneration = UUID()
         let generation = copyGeneration
         let request = pasteboard.beginWrite()
@@ -213,7 +209,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         let image = output.image
         let snapshot = output.exportSnapshot
         let pixelScale = output.scale
-        copyProgress = HUD.progress("正在复制截图…")
         copyTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
             let rendered = autoreleasepool { snapshot?.render() ?? (snapshot == nil ? image : nil) }
@@ -226,15 +221,15 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                 guard let self, self.copyGeneration == generation else { return }
                 self.copyTask = nil
                 guard let png else {
-                    self.copyProgress?.finish("截图复制失败，请重新截图")
-                    self.copyProgress = nil
+                    HUD.show("截图复制失败，请重新截图")
                     return
                 }
                 let inset = ((effected?.width ?? image.width) - image.width) / 2
-                let wrote = pasteboard.write(png: png, source: self.id, request: request, shadowInset: inset)
-                self.copyProgress?.finish(wrote ? "截图已复制到剪贴板" : "剪贴板已更新，未覆盖新内容")
-                self.copyProgress = nil
-                if wrote, playSound { ScreenshotOutput.playSound() }
+                guard pasteboard.write(png: png, source: self.id, request: request, shadowInset: inset) else {
+                    HUD.show("剪贴板已更新，未覆盖新内容")
+                    return
+                }
+                if playSound { ScreenshotOutput.playSound() }
             }
         }
     }
@@ -264,8 +259,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         if shouldCopy {
             copyTask?.cancel()
             copyTask = nil
-            copyProgress?.close()
-            copyProgress = nil
             copyGeneration = UUID()
         }
         let generation = copyGeneration

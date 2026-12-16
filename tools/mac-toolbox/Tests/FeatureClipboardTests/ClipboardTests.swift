@@ -305,3 +305,45 @@ struct ClipboardGlassTests {
         }
     }
 }
+
+@MainActor
+struct ClipboardResizeTests {
+    @Test func 拖动右下角期间不收起且松开后保存大小() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let panel = ClipboardPanel(store: ClipStore(directory: directory))
+        defer { panel.hide() }
+        panel.center()
+        panel.alphaValue = 0
+        panel.orderFront(nil)
+        let root = try #require(panel.contentView)
+        let grip = try #require(root.subviews.compactMap { $0 as? ClipboardResizeGrip }.first)
+        var saved: [String] = []
+        panel.saveSize = { saved.append($0) }
+        let original = panel.frame
+        let down = CGPoint(x: original.maxX - 16, y: original.minY + 16)
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: panel.convertPoint(fromScreen: point),
+                modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        #expect(root.hitTest(panel.convertPoint(fromScreen: down)) === grip)
+        let outside = CGPoint(x: original.minX - 100, y: original.midY)
+        panel.dismissIfOutside(CGPoint(x: original.maxX + 2, y: original.midY))
+        #expect(panel.isVisible)
+        grip.mouseDown(with: try mouse(.leftMouseDown, at: down))
+        panel.dismissIfOutside(outside)
+        #expect(panel.isVisible)
+        let end = CGPoint(x: down.x - 120, y: down.y + 300)
+        grip.mouseDragged(with: try mouse(.leftMouseDragged, at: end))
+        #expect(panel.frame.size == panel.minSize)
+        #expect(panel.frame.minX == original.minX)
+        #expect(panel.frame.maxY == original.maxY)
+        #expect(grip.frame.maxX == root.bounds.maxX)
+        #expect(saved.isEmpty)
+        grip.mouseUp(with: try mouse(.leftMouseUp, at: end))
+        #expect(saved == [NSStringFromSize(panel.minSize)])
+        panel.dismissIfOutside(outside)
+        #expect(!panel.isVisible)
+    }
+}
