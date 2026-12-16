@@ -37,6 +37,7 @@ struct ScreenshotSettings {
 
     // 快捷键与效果
     var captureHotkey: Hotkey? { store.hotkey("hotkey.capture", default: Self.defaultHotkey) }
+    var smartSelection: Bool { store.bool("smartSelection", default: true) }
     var captureCursor: Bool { store.bool("captureCursor", default: false) }
     var crosshair: Bool { store.bool("crosshair", default: false) }
     var rightClickExit: Bool { store.bool("rightClickExit", default: true) }

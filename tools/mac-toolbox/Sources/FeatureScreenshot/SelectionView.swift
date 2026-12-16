@@ -3,7 +3,7 @@ import ToolboxCore
 
 /// 截图遮罩上的交互视图：压暗、框选、窗口识别、调整手柄、放大镜取色
 /// 冻结画面由父视图的图层显示，这里只画遮罩和标记，鼠标移动时不用重画整张截图
-/// 操作：拖拽框选；单击选中光标下的窗口；拖动选区内部可移动；拖动手柄调整大小
+/// 操作：拖拽框选；单击选中光标下的区域或窗口；拖动选区内部可移动；拖动手柄调整大小
 ///      方向键移动选区 1 点（⇧ 加速到 10 点）；C 复制颜色 HEX，⇧C 复制 RGB
 ///      回车/双击 = 复制，⌘S = 保存，Esc/右键 = 取消
 final class SelectionView: NSView {
@@ -13,7 +13,12 @@ final class SelectionView: NSView {
     private weak var session: CaptureSession?
 
     private(set) var selection: CGRect?
-    private var hoverWindow: CGRect?
+    private(set) var regionTask: Task<Void, Never>?
+    private var regions: [CGRect] = []
+    private var targets: [CGRect] = []
+    private var level = 0
+    private var scrollDistance: CGFloat = 0
+    var highlight: CGRect? { targets.isEmpty ? nil : targets[level] }
     /// 当前光标位置，放大镜跟着它画
     private var cursor: CGPoint?
     private let magnifier: MagnifierView
@@ -66,6 +71,23 @@ final class SelectionView: NSView {
         toolbar.onAction = { [weak self] action in self?.handleToolbar(action) }
         addSubview(magnifier)
         addSubview(toolbar)
+
+        if purpose == nil, settings.smartSelection {
+            let image = frozen.image, scale = frozen.scale
+            regionTask = Task.detached(priority: .userInitiated) { [weak self] in
+                let regions = SmartRegionDetector.detect(in: image, scale: scale)
+                guard !Task.isCancelled else { return }
+                await self?.applyRegions(regions)
+            }
+        }
+    }
+
+    deinit { regionTask?.cancel() }
+
+    private func applyRegions(_ regions: [CGRect]) {
+        self.regions = regions
+        // 结果晚于鼠标按下时，不改变用户已经看见并按下的选区。
+        if selection == nil, !isDragging, let cursor { updateHover(at: cursor) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -75,7 +97,7 @@ final class SelectionView: NSView {
     /// 清空本屏选区（其他屏开始框选时调用）
     func clearSelection() {
         selection = nil
-        hoverWindow = nil
+        resetTargets()
         cursor = nil
         magnifier.isHidden = true
         toolbar.isHidden = true
@@ -123,20 +145,56 @@ final class SelectionView: NSView {
         updateHover(at: convert(window.convertPoint(fromScreen: point), from: nil))
     }
 
-    /// 记下光标位置；还没有选区时，高亮光标下最前面的窗口
+    private func resetTargets() {
+        targets = []
+        level = 0
+        scrollDistance = 0
+    }
+
+    // 只吸附最前方窗口内部的区域。按从小到大的顺序保留嵌套的外框。
+    private func updateTargets(at point: CGPoint) {
+        let front = windowRects.first { $0.contains(point) }
+        let limit = front ?? bounds
+        var matches: [CGRect] = []
+        for rect in regions where rect.contains(point) && limit.contains(rect) {
+            guard !rect.insetBy(dx: -6, dy: -6).contains(limit),
+                  matches.last.map({ rect.contains($0) }) ?? true else { continue }
+            matches.append(rect)
+        }
+        if front != nil || !matches.isEmpty { matches.append(limit) }
+        if matches != targets {
+            targets = matches
+            level = 0
+            scrollDistance = 0
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard selection == nil, !isDragging, targets.count > 1, event.momentumPhase.isEmpty else { return }
+        let delta = event.scrollingDeltaY
+        guard delta != 0 else { return }
+        if event.hasPreciseScrollingDeltas {
+            if event.phase == .began || scrollDistance * delta < 0 { scrollDistance = 0 }
+            scrollDistance += delta
+            guard abs(scrollDistance) >= 24 else { return }
+            scrollDistance = 0
+        }
+        level = min(max(0, level + (delta > 0 ? 1 : -1)), targets.count - 1)
+        needsDisplay = true
+    }
+
+    /// 记下光标位置；还没有选区时，高亮光标下的区域或窗口
     private func updateHover(at point: CGPoint) {
         let previous = cursor
-        let previousWindow = hoverWindow
+        let previousHighlight = highlight
         cursor = point
-        if selection == nil {
-            hoverWindow = windowRects.first { $0.contains(point) }
-        }
+        if selection == nil, !isDragging { updateTargets(at: point) }
         updateCursor(at: point)
         // 选区定下后鼠标移动不改变画面（放大镜、十字线、窗口高亮都只在框选前出现），
         // 不再每动一下就重画整屏遮罩，否则在工具栏上移动、点击会卡
         guard selection == nil else { return }
         magnifier.show(at: point, in: bounds)
-        guard previousWindow == hoverWindow, let previous else { needsDisplay = true; return }
+        guard previousHighlight == highlight, let previous else { needsDisplay = true; return }
         guard settings.crosshair else { return }
         for location in [previous, point] {
             setNeedsDisplay(CGRect(x: 0, y: location.y - 2, width: bounds.width, height: 4))
@@ -152,6 +210,7 @@ final class SelectionView: NSView {
             purpose == nil ? performDoubleClick() : session?.finish(.confirm)
             return
         }
+        if selection == nil { updateTargets(at: point) }
         session?.willBeginSelection(in: self)
         if let selection, let handle = SelectionGeometry.handle(at: point, in: selection) {
             // 按在手柄上：准备调整大小
@@ -181,7 +240,7 @@ final class SelectionView: NSView {
             // 单击时手抖动一两个点也会触发拖动；拖出一定距离才算框选，否则保留识别到的窗口，松手时选中它
             guard rect.width > 3 || rect.height > 3 else { return }
             selection = rect
-            hoverWindow = nil
+            resetTargets()
         }
         toolbar.isHidden = true
         needsDisplay = true
@@ -199,9 +258,9 @@ final class SelectionView: NSView {
             needsDisplay = true
         }
         guard wasCreating else { return }
-        // 拖动距离很小视为单击：选中光标下的窗口，没有窗口就选整屏
+        // 拖动距离很小视为单击：选中当前高亮的区域或窗口，没有候选就选整屏
         if let rect = selection, rect.width > 3, rect.height > 3 { return }
-        selection = hoverWindow ?? bounds
+        selection = highlight ?? bounds
     }
 
     // MARK: - 工具栏和标注
@@ -421,7 +480,7 @@ final class SelectionView: NSView {
         // 先清除透明遮罩上的旧十字线和选框，再叠加半透明颜色。
         NSGraphicsContext.current?.cgContext.clear(dirtyRect)
         // 选区以外压暗
-        let highlight = selection ?? hoverWindow
+        let highlight = selection ?? self.highlight
         let mask = NSBezierPath(rect: bounds)
         if let highlight { mask.append(NSBezierPath(rect: highlight).reversed) }
         NSColor.black.withAlphaComponent(0.35).setFill()

@@ -13,7 +13,7 @@ Capture and annotate screenshots, pin a reference above your editor, or search c
 
 | Key | Tool | How to use it |
 | --- | --- | --- |
-| F5 | Screenshot | Drag to select an area or click a window. Annotate it, then press Return to copy, Space to save or T to pin. |
+| F5 | Screenshot | Hover over a panel or card, scroll to switch between it and its window, then click to select. You can also drag to select an area. Annotate it, then press Return to copy, Space to save or T to pin. |
 | F6 | Pin | Float clipboard text or an image above other windows. Scroll to zoom, Option-scroll to change opacity or press Shift-F6 to toggle all pins. |
 | F7 | Clipboard history | Search, use the arrow keys and press Return to paste. Shift-Return pastes plain text. |
 | F8 | OCR | Select text in an image or video and press Return. QR codes take priority when present. |
