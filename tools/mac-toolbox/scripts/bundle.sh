@@ -20,8 +20,9 @@ swift build -c "$CONFIG" --arch arm64
 BIN_DIR=$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/App" "$APP/Contents/MacOS/xTools"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -31,6 +32,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key><string>io.github.wymanlee01.xtools</string>
     <key>CFBundleName</key><string>xTools</string>
     <key>CFBundleExecutable</key><string>xTools</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <!-- 系统界面和文件显示名用中文（如“下载”“终端”），和访达一致 -->
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>

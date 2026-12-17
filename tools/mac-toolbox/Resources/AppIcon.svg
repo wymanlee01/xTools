@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="-30 -30 300 300" role="img" aria-label="xTools">
+  <defs>
+    <linearGradient id="surface" x1="0.3" y1="0" x2="0.62" y2="1">
+      <stop offset="0" stop-color="#48797c"/>
+      <stop offset="1" stop-color="#32585b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".4"/>
+      <stop offset="0.5" stop-color="#97acdf" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#000000" stop-opacity=".9"/>
+    </linearGradient>
+    <filter id="big" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <filter id="small" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.3"/>
+    </filter>
+    <filter id="micro" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="0.85"/>
+    </filter>
+    <path id="tile" d="M32 0H68C79.2 0 84 1.1 88.5 3.9C93.4 6.9 96.9 11.4 98.5 17.1C99.6 21 100 25.2 100 32V68C100 79.2 98.9 84 96.1 88.5C93.1 93.4 88.6 96.9 82.9 98.5C79 99.6 74.8 100 68 100H32C20.8 100 16 98.9 11.5 96.1C6.6 93.1 3.1 88.6 1.5 82.9C.4 79 0 74.8 0 68V32C0 20.8 1.1 16 3.9 11.5C6.9 6.6 11.4 3.1 17.1 1.5C21 .4 25.2 0 32 0Z"/>
+    <linearGradient id="white" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f9fcff"/>
+    </linearGradient>
+    <clipPath id="open">
+      <path d="M0 21V240H219Z M21 0H240V219Z"/>
+    </clipPath>
+    <g id="glyph">
+      <g transform="translate(8.4 8.4) scale(0.93)">
+        <g clip-path="url(#open)">
+          <g transform="rotate(45 120 120)">
+            <path fill="none" stroke="white" stroke-width="9" stroke-linejoin="round" stroke-linecap="round" d="M106 86Q106 78 98 73C79 60 80 29 101 17V43L120 55L139 43V17C160 29 161 60 142 73Q134 78 134 86L140 202A20 20 0 1 1 100 202Z"/>
+            <circle cx="120" cy="202" r="5.8" fill="white"/>
+          </g>
+        </g>
+        <g transform="rotate(-45 120 120)">
+          <g transform="translate(0 -1) scale(1 .95)">
+            <path fill="none" stroke="white" stroke-width="8.6" stroke-linejoin="round" stroke-linecap="round" d="M113 15H127Q144 15 144 32V55Q144 61 139 67Q133 74 133 82H107Q107 74 101 67Q96 61 96 55V32Q96 15 113 15ZM111.5 33V55M128.5 33V55M98 87H142"/>
+          </g>
+          <path fill="none" stroke="white" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" d="M120 82V191"/>
+          <path d="M114 184Q114 191 108 200V221Q108 223 110 223H130Q132 223 132 221V200Q126 191 126 184Z" fill="url(#white)" fill-rule="evenodd"/>
+        </g>
+      </g>
+    </g>
+  </defs>
+  <g transform="translate(0 5)" opacity=".20" filter="url(#big)">
+    <use xlink:href="#tile" transform="scale(2.4)" fill="#0a0c18"/>
+  </g>
+  <g transform="translate(0 1.5)" opacity=".20" filter="url(#small)">
+    <use xlink:href="#tile" transform="scale(2.4)" fill="#0d121e"/>
+  </g>
+  <use xlink:href="#tile" transform="scale(2.4)" fill="url(#surface)"/>
+  <use xlink:href="#tile" transform="translate(2.16 2.16) scale(2.3568)" fill="none" stroke="url(#rim)" stroke-width="1.6" filter="url(#micro)"/>
+  <use xlink:href="#tile" transform="translate(0.72 0.72) scale(2.3856)" fill="none" stroke="url(#rim)" stroke-width=".6"/>
+  <use xlink:href="#glyph" filter="url(#small)" y="2" opacity="0.12"/>
+  <use xlink:href="#glyph"/>
+</svg>
