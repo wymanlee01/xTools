@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   permissions: PermissionCenter(), pasteboard: PasteboardService(),
                                   services: ServiceRegistry())
         self.context = context
+        GeneralSettingsPage.applyLaunchAtLoginDefault(settings: context.settings)
         modules.forEach { $0.start(context: context) }
         setupMainMenu()
         setupStatusItem()
@@ -167,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func resetAllSettings() {
         guard let context else { return }
         context.settings.reset()
+        GeneralSettingsPage.applyLaunchAtLoginDefault(settings: context.settings)
         modules.forEach { $0.reloadSettings() }
         statusItem?.isVisible = true
         settingsWindow?.close()

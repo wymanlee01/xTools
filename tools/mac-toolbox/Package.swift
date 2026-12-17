@@ -47,6 +47,7 @@ let package = Package(
         .testTarget(name: "FeatureWindowTests", dependencies: ["FeatureWindow"]),
         .testTarget(name: "FinderMenuTests", dependencies: ["FeatureFinderMenu", "FinderMenuShared"]),
         .testTarget(name: "AppUpdaterTests", dependencies: ["AppUpdater"]),
+        .testTarget(name: "AppTests", dependencies: ["App", "ToolboxCore"]),
     ],
     swiftLanguageModes: [.v5]
 )
