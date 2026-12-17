@@ -1,6 +1,19 @@
 import AppKit
 import ToolboxCore
 
+private final class OCRWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        // 编辑器会先处理 Esc。输入法组字时仍交给编辑器取消候选。
+        if event.type == .keyDown, event.keyCode == 53,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           (firstResponder as? NSTextView)?.hasMarkedText() != true {
+            performClose(nil)
+            return
+        }
+        super.sendEvent(event)
+    }
+}
+
 /// 可编辑的 OCR 结果窗口
 @MainActor
 final class OCRWindowController: NSWindowController, NSWindowDelegate {
@@ -18,8 +31,8 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
 
     init(pasteboard: PasteboardService) {
         self.pasteboard = pasteboard
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 750, height: 550),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let window = OCRWindow(contentRect: CGRect(x: 0, y: 0, width: 750, height: 550),
+                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "OCR 识别结果"
         window.contentMinSize = CGSize(width: 440, height: 280)
         window.isReleasedWhenClosed = false
@@ -35,6 +48,7 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
     func showLoading() {
         loadingTimer?.invalidate()
         let start = Date()
+        textView.string = ""
         status.stringValue = "正在识别文字…"
         cancelButton.isHidden = false
         copyButtons.forEach { $0.isEnabled = false }
@@ -49,9 +63,15 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
 
     func show(_ text: String) {
         finishLoading()
-        status.stringValue = text.isEmpty ? "没有识别到文字，请重新框选" : "识别完成"
+        status.stringValue = text.isEmpty ? "没有识别到文字，请重新框选" : ""
         textView.string = text
         copyButtons.forEach { $0.isEnabled = !text.isEmpty }
+        present()
+    }
+
+    func showFailure(_ message: String) {
+        textView.string = ""
+        showStatus(message)
         present()
     }
 
@@ -65,7 +85,7 @@ final class OCRWindowController: NSWindowController, NSWindowDelegate {
         status.stringValue = message
     }
 
-    private func finishLoading() {
+    func finishLoading() {
         spinner.stopAnimation(nil)
         loadingTimer?.invalidate()
         loadingTimer = nil

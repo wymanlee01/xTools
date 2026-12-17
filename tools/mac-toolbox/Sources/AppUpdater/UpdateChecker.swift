@@ -67,6 +67,7 @@ public enum UpdateChecker {
     /// 取 owner/repo 的最新正式版（草稿和预发布不算）
     public static func latestRelease(repo: String, session: URLSession = .shared) async throws -> GitHubRelease {
         var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("xTools-updater", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 20
@@ -75,12 +76,5 @@ public enum UpdateChecker {
         if code == 404 { throw UpdateError.noRelease }
         guard code == 200 else { throw UpdateError.badResponse(code) }
         return try JSONDecoder().decode(GitHubRelease.self, from: data)
-    }
-
-    /// 比当前版本新才返回
-    public static func newerRelease(than current: Version, repo: String) async throws -> GitHubRelease? {
-        let release = try await latestRelease(repo: repo)
-        guard let version = release.version, version > current else { return nil }
-        return release
     }
 }

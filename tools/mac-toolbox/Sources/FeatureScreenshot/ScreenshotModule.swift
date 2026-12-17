@@ -176,7 +176,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
             copyInBackground(output, settings: settings)
         case .pin, .ocr:
             let snapshot = output.exportSnapshot
-            let sound = settings.playSound && result == .pin
             Task {
                 let image: CGImage?
                 if let snapshot, !snapshot.items.isEmpty {
@@ -186,7 +185,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                 }
                 guard let image else { HUD.show("标注渲染失败"); return }
                 if result == .pin {
-                    if sound { ScreenshotOutput.playSound() }
                     context?.services.resolve(PinService.self)?.pin(image: image, frame: output.frame, scale: output.scale)
                 } else {
                     context?.services.resolve(OCRService.self)?.recognize(image: image, frame: output.frame)
@@ -205,7 +203,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         let generation = copyGeneration
         let request = pasteboard.beginWrite()
         let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: output.scale)
-        let playSound = settings.playSound
         let image = output.image
         let snapshot = output.exportSnapshot
         let pixelScale = output.scale
@@ -225,11 +222,9 @@ public final class ScreenshotModule: ToolModule, CaptureService {
                     return
                 }
                 let inset = ((effected?.width ?? image.width) - image.width) / 2
-                guard pasteboard.write(png: png, source: self.id, request: request, shadowInset: inset) else {
+                if !pasteboard.write(png: png, source: self.id, request: request, shadowInset: inset) {
                     HUD.show("剪贴板已更新，未覆盖新内容")
-                    return
                 }
-                if playSound { ScreenshotOutput.playSound() }
             }
         }
     }
@@ -238,8 +233,7 @@ public final class ScreenshotModule: ToolModule, CaptureService {
         let encoding = ScreenshotOutput.Encoding(settings)
         let effects = ScreenshotOutput.Effects(settings: settings, pixelScale: output.scale)
         let openApp = action == .saveAndOpen ? URL(fileURLWithPath: settings.openAppPath) : nil
-        let sound = settings.playSound
-        let shouldCopy = action == .saveAndCopy || (action == .save && settings.alsoCopy)
+        let shouldCopy = action == .save || action == .saveAndCopy
         let board = context?.pasteboard
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd_HH.mm.ss.SSS"
@@ -267,7 +261,6 @@ public final class ScreenshotModule: ToolModule, CaptureService {
             do {
                 let saved = try await ScreenshotExporter.shared.save(output, to: destination, overwrite: askPath,
                                                                    effects: effects, encoding: encoding, copy: shouldCopy)
-                if sound { ScreenshotOutput.playSound() }
                 if let openApp {
                     do { _ = try await NSWorkspace.shared.open([destination], withApplicationAt: openApp, configuration: .init()) }
                     catch { HUD.show("截图已保存，打开失败：\(error.localizedDescription)") }

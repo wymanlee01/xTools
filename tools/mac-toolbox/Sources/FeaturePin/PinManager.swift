@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import ToolboxCore
 
-/// 贴图设置，键名都在 “pin.” 下，默认值同 iShot：圆角 8、不透明、显示控件、双击关闭、所有桌面可见
+/// 贴图设置，键名都在 “pin.” 下
 struct PinSettings {
     let store: SettingsStore
 
@@ -12,14 +12,9 @@ struct PinSettings {
 
     var pasteHotkey: Hotkey? { store.hotkey("hotkey.paste", default: Self.defaultPasteHotkey) }
     var toggleHotkey: Hotkey? { store.hotkey("hotkey.toggle", default: Self.defaultToggleHotkey) }
-    /// 显示/隐藏贴图窗口按钮
-    var showsControls: Bool { store.bool("showsControls", default: true) }
-    var doubleClickClose: Bool { store.bool("doubleClickClose", default: true) }
     /// 固定在单个桌面上（创建时有效）
     var pinnedToOneSpace: Bool { store.bool("pinnedToOneSpace", default: false) }
     var cornerRadius: CGFloat { CGFloat(store.double("cornerRadius", default: 8)) }
-    /// 默认透明度（界面显示 10~100%）
-    var defaultOpacity: CGFloat { CGFloat(store.double("defaultOpacity", default: 100)) / 100 }
 }
 
 /// 管理所有贴图，对外提供 PinService
@@ -93,7 +88,7 @@ final class PinManager: PinService {
     }
 
     func closeAll() {
-        for pin in pins { pin.window.orderOut(nil) }
+        hideAll()
         pins.removeAll()
         hidden = false
     }
@@ -104,7 +99,7 @@ final class PinManager: PinService {
     }
 
     private func hideAll() {
-        for pin in pins { pin.window.orderOut(nil) }
+        for pin in pins { pin.hide() }
         hidden = true
     }
 

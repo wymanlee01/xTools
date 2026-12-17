@@ -19,6 +19,22 @@ public enum PinRules {
         content.insetBy(dx: -shadowInset, dy: -shadowInset)
     }
 
+    /// 按钮画成 16 pt，四周各留 2 pt 点击区。优先放左上外侧，贴边时沿空闲边放置。
+    static func closeButtonFrame(for content: CGRect, visibleFrame: CGRect) -> CGRect? {
+        let side: CGFloat = 20
+        guard visibleFrame.width >= side, visibleFrame.height >= side,
+              visibleFrame.intersects(content) else { return nil }
+        let x = min(max(content.minX - side, visibleFrame.minX), visibleFrame.maxX - side)
+        let y = min(max(content.maxY, visibleFrame.minY), visibleFrame.maxY - side)
+        let preferred = CGRect(x: x, y: y, width: side, height: side)
+        if !preferred.intersects(content) { return preferred }
+        // 左边和上边都没有空间时，改放右上方或左下方。满屏时不遮挡图片。
+        let right = CGRect(x: content.maxX, y: y, width: side, height: side)
+        if visibleFrame.contains(right) { return right }
+        let below = CGRect(x: x, y: content.minY - side, width: side, height: side)
+        return visibleFrame.contains(below) ? below : nil
+    }
+
     /// 滚轮缩放步长（百分点）：滚得越快步长越大
     public static func zoomStep(forDelta delta: Int) -> Int {
         switch abs(delta) {

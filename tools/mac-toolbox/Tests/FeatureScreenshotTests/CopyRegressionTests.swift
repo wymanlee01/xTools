@@ -13,11 +13,11 @@ struct CopyRegressionTests {
         context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
         return try #require(context.makeImage())
     }
-    func module(_ board: NSPasteboard) -> ScreenshotModule {
+    func module(_ board: NSPasteboard, configure: (SettingsStore) -> Void = { _ in }) -> ScreenshotModule {
         let defaults = UserDefaults(suiteName: "xtools.copy.\(UUID())")!
         let settings = SettingsStore(defaults: defaults)
         settings.scoped("screenshot").set("", for: "hotkey.capture")
-        settings.scoped("screenshot").set(false, for: "playSound")
+        configure(settings.scoped("screenshot"))
         let module = ScreenshotModule()
         module.start(context: ToolContext(settings: settings, hotkeys: HotkeyCenter(), permissions: PermissionCenter(),
                                          pasteboard: PasteboardService(pasteboard: board), services: ServiceRegistry()))
@@ -28,6 +28,31 @@ struct CopyRegressionTests {
         while module.copyTask != nil, Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }
         #expect(module.copyTask == nil)
     }
+    @Test(arguments: [false, true])
+    func 保存截图会同时复制且不受旧版关闭设置影响(legacyDisabled: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let board = NSPasteboard.withUniqueName()
+        let module = module(board) { store in
+            store.set(directory.path, for: "saveDirectory")
+            if legacyDisabled { store.set(false, for: "alsoCopy") }
+        }
+        defer { module.stop(); board.releaseGlobally() }
+        module.handle(.save, output: CaptureOutput(image: try image(), frame: nil, scale: 2, displayID: 0))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while board.data(forType: .png) == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let png = try #require(board.data(forType: .png))
+        #expect(CGImageSourceCreateWithData(png as CFData, nil) != nil)
+        #expect(board.string(forType: PasteboardService.sourceType) == "screenshot")
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let file = try #require(files.first)
+        #expect(file.pathExtension == "png")
+        #expect(CGImageSourceCreateWithURL(file as CFURL, nil) != nil)
+    }
+
     @Test func 复制截图时标记实际增加的阴影宽度() async throws {
         let board = NSPasteboard(name: .init(UUID().uuidString))
         let module = module(board)

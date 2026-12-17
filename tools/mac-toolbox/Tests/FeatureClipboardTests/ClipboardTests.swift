@@ -89,7 +89,7 @@ struct ClipCaptureTests {
         item.setData(try rich.data(from: NSRange(location: 0, length: rich.length),
                                    documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]), forType: .rtf)
         board.writeObjects([item])
-        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        let clip = try #require(ClipCapture.read(board, store: store, source: nil))
         #expect(clip.kind == .text && clip.text == "粗体")
         #expect(clip.rtfFile != nil)
         // 写回：纯文本时不带 RTF
@@ -106,17 +106,18 @@ struct ClipCaptureTests {
         item.setString("p@ssw0rd", forType: .string)
         item.setString("", forType: .init("org.nspasteboard.ConcealedType"))
         board.writeObjects([item])
-        #expect(ClipCapture.read(board, store: makeStore(), options: .init(), source: nil) == nil)
+        #expect(ClipCapture.read(board, store: makeStore(), source: nil) == nil)
         board.releaseGlobally()
     }
 
     @Test func 读取文件() throws {
         let board = makeBoard()
         board.writeObjects([URL(fileURLWithPath: "/tmp/a.txt") as NSURL, URL(fileURLWithPath: "/tmp/b.png") as NSURL])
-        let clip = try #require(ClipCapture.read(board, store: makeStore(), options: .init(), source: nil))
+        let clip = try #require(ClipCapture.read(board, store: makeStore(), source: nil))
         #expect(clip.kind == .files)
         #expect(clip.filePaths == ["/tmp/a.txt", "/tmp/b.png"])
-        #expect(ClipCapture.read(board, store: makeStore(), options: .init(recordFiles: false), source: nil) == nil)
+        board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+        #expect(ClipCapture.snapshot(board, source: nil) == nil)
         board.releaseGlobally()
     }
 
@@ -129,7 +130,7 @@ struct ClipCaptureTests {
         item.setData(try #require(image.tiffRepresentation), forType: .tiff)
         item.setString("screenshot", forType: PasteboardService.sourceType)
         board.writeObjects([item])
-        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        let clip = try #require(ClipCapture.read(board, store: store, source: nil))
         #expect(clip.kind == .image)
         #expect(clip.origin == "screenshot")
         #expect(clip.imageWidth ?? 0 > 0)
@@ -140,7 +141,7 @@ struct ClipCaptureTests {
     @Test func 空白文字不记录() {
         let board = makeBoard()
         board.setString("   \n", forType: .string)
-        #expect(ClipCapture.read(board, store: makeStore(), options: .init(), source: nil) == nil)
+        #expect(ClipCapture.read(board, store: makeStore(), source: nil) == nil)
         board.releaseGlobally()
     }
 
@@ -154,7 +155,7 @@ struct ClipCaptureTests {
         let png = try #require(PasteboardService.encodePNG(cg, pixelScale: 2))
         board.setData(png, forType: .png)
         board.setString("1", forType: PasteboardService.shadowInsetType)
-        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        let clip = try #require(ClipCapture.read(board, store: store, source: nil))
         #expect(clip.shadowInset == 1)
         let saved = try Data(contentsOf: #require(store.imageURL(for: clip)))
         #expect(saved == png)
@@ -166,7 +167,8 @@ struct ClipCaptureTests {
         #expect(board.string(forType: PasteboardService.shadowInsetType) == "1")
         let restoredImage = try #require(NSImage(pasteboard: board))
         #expect(abs(restoredImage.size.width - CGFloat(cg.width) / 2) < 0.1)
-        #expect(ClipCapture.read(board, store: store, options: .init(recordImages: false), source: nil) == nil)
+        board.setString("", forType: .init("org.nspasteboard.TransientType"))
+        #expect(ClipCapture.snapshot(board, source: nil) == nil)
     }
 
     @Test func PNG损坏时仍能记录TIFF图片() throws {
@@ -179,7 +181,7 @@ struct ClipCaptureTests {
         item.setData(Data("invalid".utf8), forType: .png)
         item.setData(try #require(image.tiffRepresentation), forType: .tiff)
         board.writeObjects([item])
-        let clip = try #require(ClipCapture.read(board, store: store, options: .init(), source: nil))
+        let clip = try #require(ClipCapture.read(board, store: store, source: nil))
         #expect(clip.kind == .image)
         #expect(clip.imageWidth ?? 0 > 0)
     }

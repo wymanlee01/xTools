@@ -4,6 +4,24 @@ import ToolboxCore
 @testable import FeaturePin
 
 struct PinRulesTests {
+    @Test func 贴图关闭按钮始终在内容外且避开屏幕边界() throws {
+        let screen = CGRect(x: -1200, y: 40, width: 1200, height: 800)
+        let normal = CGRect(x: -700, y: 400, width: 200, height: 100)
+        let button = try #require(PinRules.closeButtonFrame(for: normal, visibleFrame: screen))
+        #expect(button.maxX == normal.minX && button.minY == normal.maxY)
+        #expect(button.size == CGSize(width: 20, height: 20))
+        for content in [CGRect(x: -1200, y: 120, width: 200, height: 100),
+                        CGRect(x: -850, y: 740, width: 200, height: 100),
+                        CGRect(x: -1200, y: 740, width: 200, height: 100),
+                        CGRect(x: -1200, y: 740, width: 1200, height: 100),
+                        CGRect(x: -1210, y: 740, width: 400, height: 160)] {
+            let rect = try #require(PinRules.closeButtonFrame(for: content, visibleFrame: screen))
+            #expect(screen.contains(rect))
+            #expect(!rect.intersects(content))
+        }
+        #expect(PinRules.closeButtonFrame(for: screen, visibleFrame: screen) == nil)
+    }
+
     @Test func 滚轮缩放按速度分档() {
         #expect(PinRules.zoomStep(forDelta: 3) == 1)
         #expect(PinRules.zoomStep(forDelta: -8) == 5)
@@ -149,9 +167,8 @@ struct PinSettingsTests {
     @Test func 默认值和iShot一致() {
         let defaults = UserDefaults(suiteName: "xtools.tests.\(UUID().uuidString)")!
         let settings = PinSettings(store: SettingsStore(defaults: defaults).scoped("pin"))
-        #expect(settings.showsControls && settings.doubleClickClose && !settings.pinnedToOneSpace)
+        #expect(!settings.pinnedToOneSpace)
         #expect(settings.cornerRadius == 8)
-        #expect(settings.defaultOpacity == 1)
         #expect(settings.pasteHotkey?.displayName == "F6")
         #expect(settings.toggleHotkey?.displayName == "⇧F6")
     }
@@ -159,6 +176,153 @@ struct PinSettingsTests {
 
 @MainActor
 struct PinLayerTests {
+    @Test func 旧版关闭设置不影响悬停按钮和双击关闭() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.pin.\(UUID())")!).scoped("pin")
+        store.set(false, for: "showsControls")
+        store.set(false, for: "doubleClickClose")
+        let manager = PinManager(pasteboard: PasteboardService(pasteboard: board), settings: PinSettings(store: store))
+        let frame = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let pin = PinController(image: PinImageOpsTests().makeImage(), frame: frame, pixelScale: 1, manager: manager)
+        defer { pin.close(); board.releaseGlobally() }
+        let view = try #require(pin.window.contentView)
+        pin.window.orderFront(nil)
+        view.mouseEntered(with: try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
+            modifierFlags: [], timestamp: 0, windowNumber: pin.window.windowNumber, context: nil,
+            eventNumber: 1, trackingNumber: 1, userData: nil)))
+        let panel = try #require(pin.window.childWindows?.first)
+        #expect(panel.isVisible)
+        for clicks in 1...2 {
+            let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 60, y: 40),
+                modifierFlags: [], timestamp: 0, windowNumber: pin.window.windowNumber, context: nil,
+                eventNumber: clicks, clickCount: clicks, pressure: 1))
+            view.mouseDown(with: event)
+            #expect(pin.window.isVisible == (clicks == 1))
+        }
+        #expect(!panel.isVisible)
+    }
+
+    @Test func 旧透明度设置不影响新贴图且调整仅作用于当前贴图() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.pin.\(UUID())")!)
+        store.set(40.0, for: "defaultOpacity")
+        let manager = PinManager(pasteboard: PasteboardService(pasteboard: board), settings: PinSettings(store: store))
+        let image = PinImageOpsTests().makeImage()
+        func makePin() throws -> (PinController, CALayer) {
+            let pin = PinController(image: image, frame: CGRect(x: 0, y: 0, width: 200, height: 100),
+                                    pixelScale: 1, manager: manager)
+            let view = try #require(pin.window.contentView)
+            view.layoutSubtreeIfNeeded()
+            let layer = try #require(view.layer?.sublayers?.first { $0.shadowPath != nil })
+            return (pin, layer)
+        }
+        let (first, layer) = try makePin()
+        defer { first.close() }
+        #expect(layer.opacity == 1)
+        first.adjustOpacity(byPercent: -25)
+        #expect(layer.opacity == 0.75)
+        let (second, nextLayer) = try makePin()
+        defer { second.close() }
+        #expect(nextLayer.opacity == 1)
+    }
+
+    @Test func Esc只关闭当前贴图且长按不连关() throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.pin.\(UUID())")!)
+        let manager = PinManager(pasteboard: PasteboardService(pasteboard: board), settings: PinSettings(store: store))
+        defer { manager.closeAll(); board.releaseGlobally() }
+        let image = PinImageOpsTests().makeImage()
+        let frame = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let existing = Set(NSApp.windows.map(ObjectIdentifier.init))
+        manager.pin(image: image, frame: frame, scale: 1)
+        manager.pin(image: image, frame: frame, scale: 1)
+        let pins = NSApp.windows.compactMap { $0 as? PinWindow }.filter {
+            $0.isVisible && !existing.contains(ObjectIdentifier($0))
+        }
+        try #require(pins.count == 2)
+        func escape(_ window: PinWindow, repeated: Bool) throws {
+            let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: repeated, keyCode: 53))
+            window.sendEvent(event)
+        }
+        try escape(pins[0], repeated: false)
+        #expect(!pins[0].isVisible)
+        #expect(manager.count == 1)
+        try escape(pins[1], repeated: true)
+        #expect(pins[1].isVisible)
+        #expect(manager.count == 1)
+        try escape(pins[1], repeated: false)
+        #expect(manager.count == 0)
+    }
+
+    @Test func 关闭按钮跟随贴图且移入按钮不消失() async throws {
+        _ = NSApplication.shared
+        let board = NSPasteboard.withUniqueName()
+        let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.pin.\(UUID())")!)
+        let manager = PinManager(pasteboard: PasteboardService(pasteboard: board), settings: PinSettings(store: store))
+        let screen = try #require(NSScreen.main).visibleFrame
+        // 让真实光标避开测试窗口，单独模拟跨窗口事件。
+        let x = NSEvent.mouseLocation.x < screen.midX ? screen.maxX - 320 : screen.minX + 120
+        let content = CGRect(x: x.rounded(), y: screen.midY.rounded() - 50, width: 200, height: 100)
+        let image = try #require(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let pin = PinController(image: image, frame: content, pixelScale: 1, manager: manager)
+        defer { pin.close(); board.releaseGlobally() }
+        let view = try #require(pin.window.contentView)
+        pin.window.orderFront(nil)
+        view.layoutSubtreeIfNeeded()
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: pin.window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 1, userData: nil))
+        }
+        view.mouseEntered(with: try event(.mouseEntered))
+        let panel = try #require(pin.window.childWindows?.first)
+        let button = try #require(panel.contentView as? NSButton)
+        #expect(button.toolTip == "关闭")
+        #expect(panel.isVisible)
+        #expect(panel.frame == PinRules.closeButtonFrame(for: content, visibleFrame: screen))
+        #expect(button.bounds.size == panel.frame.size)
+        #expect(view.subviews.allSatisfy { $0.isHidden })
+        view.mouseExited(with: try event(.mouseExited))
+        button.mouseEntered(with: try event(.mouseEntered))
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(panel.isVisible)
+        // 从按钮返回贴图时，两个窗口的进入、离开事件也可能逆序到达。
+        view.mouseEntered(with: try event(.mouseEntered))
+        button.mouseExited(with: try event(.mouseExited))
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(pin.window.childWindows?.first === panel)
+        button.mouseEntered(with: try event(.mouseEntered))
+        view.mouseExited(with: try event(.mouseExited))
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(pin.window.childWindows?.first === panel)
+        pin.move(dx: 20, dy: -20)
+        #expect(panel.frame == PinRules.closeButtonFrame(for: content.offsetBy(dx: 20, dy: -20), visibleFrame: screen))
+        button.mouseExited(with: try event(.mouseExited))
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(!panel.isVisible)
+        #expect(panel.parent == nil)
+        pin.setScale(150)
+        view.layoutSubtreeIfNeeded()
+        view.mouseEntered(with: try event(.mouseEntered))
+        let resized = try #require(pin.window.childWindows?.first)
+        let resizedContent = pin.window.frame.insetBy(dx: PinRules.shadowInset, dy: PinRules.shadowInset)
+        #expect(resized.frame == PinRules.closeButtonFrame(for: resizedContent, visibleFrame: screen))
+        pin.hide()
+        #expect(!resized.isVisible && resized.parent == nil)
+        pin.window.orderFront(nil)
+        view.mouseEntered(with: try event(.mouseEntered))
+        let next = try #require(pin.window.childWindows?.first)
+        let close = try #require(next.contentView as? NSButton)
+        close.performClick(nil)
+        #expect(!pin.window.isVisible && !next.isVisible)
+    }
+
     @Test func 新复制的截图贴回时去除导出阴影并保留倍率() throws {
         let board = NSPasteboard(name: .init(UUID().uuidString))
         defer { board.releaseGlobally() }

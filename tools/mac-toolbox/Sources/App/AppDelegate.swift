@@ -151,14 +151,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func showSettings(moduleID: String?) {
-        guard let context else { return }
+        guard let context, let updater else { return }
         if settingsWindow == nil {
             let general = GeneralSettingsPage.make(
                 settings: context.settings,
-                currentVersion: updater?.currentVersion.description ?? "",
+                updater: updater,
                 onMenuBarIconChange: { [weak self] hidden in self?.statusItem?.isVisible = !hidden },
-                onCheckUpdates: { [weak self] in self?.updater?.checkNow() },
-                onCheckPermissions: { [weak self] in self?.checkPermissions() },
                 onResetAll: { [weak self] in self?.resetAllSettings() })
             settingsWindow = SettingsWindowController(general: general, modules: modules)
         }

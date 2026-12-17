@@ -1,9 +1,7 @@
 import AppKit
 
 /// 贴图内容视图：显示图片（圆角 + 四周光晕，选中时蓝色）+ 鼠标移入时显示的控件
-/// 控件布局取自 iShot（视图原点在左下，h 为高度）：
-/// - 左上关闭按钮 20×20，右上帮助按钮 20×20
-/// - 顶部居中透明度滑块 100×20，宽 ≥ 160 且高 ≥ 60 时才显示；下方一行“透明度”
+/// - 左上角外侧的关闭按钮单独放在子面板里，不改变贴图和光晕的位置
 /// - 底部居中缩放百分比，缩放时短暂显示
 final class PinView: NSView {
     /// 事件交给 PinController 处理
@@ -14,14 +12,13 @@ final class PinView: NSView {
     private let pixelScale: CGFloat
     private var imageWidth: CGFloat
     private var radius: CGFloat = 0
-    private let closeButton = PinControlButton(kind: .close)
-    private let helpButton = PinControlButton(kind: .help)
-    private let opacitySlider = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: nil)
-    private let opacityLabel = PinView.makeLabel()
+    private let closeButton = PinCloseButton(frame: .zero)
+    private var closePanel: NSPanel?
+    private var hideTask: Task<Void, Never>?
     private let scaleLabel = PinView.makeLabel()
     private var hintTimer: Timer?
-    private var hoverArea: NSTrackingArea?
-    private var mouseInside = false
+    private var overImage = false
+    private var overButton = false
 
     /// 用独立图层绘制阴影，切换焦点时不用重新生成位图。
     init(frame: CGRect, image: CGImage, pixelScale: CGFloat) {
@@ -39,15 +36,14 @@ final class PinView: NSView {
 
         closeButton.target = self
         closeButton.action = #selector(closeClicked)
-        helpButton.target = self
-        helpButton.action = #selector(helpClicked)
-        opacitySlider.controlSize = .small
-        opacitySlider.target = self
-        opacitySlider.action = #selector(sliderChanged)
-        for view in [closeButton, helpButton, opacitySlider, opacityLabel, scaleLabel] as [NSView] {
-            view.isHidden = true
-            addSubview(view)
+        closeButton.onHover = { [weak self] inside in
+            self?.overButton = inside
+            self?.updateHover()
         }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+        scaleLabel.isHidden = true
+        addSubview(scaleLabel)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -80,7 +76,6 @@ final class PinView: NSView {
         CATransaction.setDisableActions(true)
         shadowLayer.opacity = Float(value)
         CATransaction.commit()
-        opacitySlider.doubleValue = Double(value * 100)
     }
 
     /// 缩放或调透明度时，在底部短暂显示提示（如“120%”“透明度 80%”）
@@ -114,56 +109,88 @@ final class PinView: NSView {
         }
         CATransaction.commit()
 
-        let w = bounds.width, h = bounds.height
         let margin = PinRules.shadowInset + 6
-        closeButton.frame = CGRect(x: margin, y: h - margin - 20, width: 20, height: 20)
-        helpButton.frame = CGRect(x: w - margin - 20, y: h - margin - 20, width: 20, height: 20)
-        opacitySlider.frame = CGRect(x: w / 2 - 50, y: h - margin - 20, width: 100, height: 20)
-        opacityLabel.stringValue = "透明度"
-        opacityLabel.sizeToFit()
-        opacityLabel.frame.origin = CGPoint(x: w / 2 - opacityLabel.frame.width / 2, y: h - margin - 40)
-        scaleLabel.frame.origin = CGPoint(x: w / 2 - scaleLabel.frame.width / 2, y: margin)
+        scaleLabel.frame.origin = CGPoint(x: bounds.midX - scaleLabel.frame.width / 2, y: margin)
         refreshControls()
     }
 
     // MARK: - 鼠标
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-        if let window, window.isVisible {
-            mouseInside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
-            refreshControls()
-        }
-    }
-
     override func mouseEntered(with event: NSEvent) {
-        mouseInside = true
-        refreshControls()
+        overImage = true
+        updateHover()
     }
 
     override func mouseExited(with event: NSEvent) {
-        mouseInside = false
-        refreshControls()
+        overImage = false
+        updateHover()
     }
 
-    /// 鼠标在贴图里才显示控件；滑块只在贴图够大时显示
-    private func refreshControls() {
-        let show = mouseInside && (controller?.showsControls ?? true)
-        closeButton.isHidden = !show
-        helpButton.isHidden = !show
-        let roomy = imageLayer.bounds.width >= 160 && imageLayer.bounds.height >= 60
-        opacitySlider.isHidden = !(show && roomy)
-        opacityLabel.isHidden = !(show && roomy)
+    // 父窗口与按钮的移入、移出没有固定顺序，不能让一个窗口的移出覆盖另一个窗口的移入。
+    private func updateHover() {
+        hideTask?.cancel()
+        hideTask = nil
+        if overImage || overButton {
+            refreshControls()
+        } else if closePanel != nil {
+            hideTask = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+                guard let self, !self.overImage, !self.overButton else { return }
+                self.hideTask = nil
+                let point = NSEvent.mouseLocation
+                guard self.window?.frame.contains(point) != true,
+                      self.closePanel?.frame.contains(point) != true else { return }
+                self.hideControls()
+            }
+        }
+    }
+
+    func hideControls() {
+        hideTask?.cancel()
+        hideTask = nil
+        overImage = false
+        dismissPanel()
+    }
+
+    private func dismissPanel() {
+        guard let panel = closePanel else { return }
+        overButton = false
+        closePanel = nil
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+    }
+
+    func refreshControls() {
+        guard overImage || overButton || closePanel != nil,
+              let window, window.isVisible,
+              let screen = window.screen,
+              let frame = PinRules.closeButtonFrame(for: window.frame.insetBy(dx: PinRules.shadowInset, dy: PinRules.shadowInset),
+                                                    visibleFrame: screen.visibleFrame) else {
+            dismissPanel()
+            return
+        }
+        if let panel = closePanel {
+            if panel.frame != frame { panel.setFrame(frame, display: true) }
+            return
+        }
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.level = window.level
+        panel.collectionBehavior = window.collectionBehavior
+        panel.animationBehavior = .none
+        panel.contentView = closeButton
+        closePanel = panel
+        window.addChildWindow(panel, ordered: .above)
     }
 
     override func mouseDown(with event: NSEvent) {
-        mouseInside = true
-        refreshControls()
-        if event.clickCount == 2, controller?.doubleClickCloses == true { controller?.close() }
+        overImage = true
+        updateHover()
+        if event.clickCount == 2 { controller?.close() }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -193,11 +220,6 @@ final class PinView: NSView {
     // MARK: - 控件事件
 
     @objc private func closeClicked() { controller?.close() }
-    @objc private func helpClicked() { controller?.showHelp() }
-
-    @objc private func sliderChanged() {
-        controller?.setOpacity(CGFloat(opacitySlider.doubleValue) / 100)
-    }
 
     /// 白字黑底小标签（iShot 用 12pt 字号，透明度 0.8）
     private static func makeLabel() -> NSTextField {
@@ -212,70 +234,59 @@ final class PinView: NSView {
 }
 
 /// 浅灰圆形底、深色符号；原生按钮负责完整的点击跟踪。
-private final class PinControlButton: NSButton {
-    enum Kind { case close, help }
-    private let kind: Kind
+private final class PinCloseButton: NSButton {
+    var onHover: ((Bool) -> Void)?
     private var hovering = false
-    private var hoverArea: NSTrackingArea?
 
-    init(kind: Kind) {
-        self.kind = kind
-        super.init(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         title = ""
         isBordered = false
         setButtonType(.momentaryChange)
-        let label = kind == .close ? "关闭" : "帮助"
-        toolTip = label
-        setAccessibilityLabel(label)
+        toolTip = "关闭"
+        setAccessibilityLabel("关闭")
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
     }
 
     required init?(coder: NSCoder) { fatalError() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true; onHover?(true) }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true; onHover?(false) }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hovering = false
+        needsDisplay = true
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
-
     override func draw(_ dirtyRect: NSRect) {
-        let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+        let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
         let top = NSColor(srgbRed: 0.91, green: 0.93, blue: 0.94, alpha: 1)
         let bottom = NSColor(srgbRed: 0.65, green: 0.69, blue: 0.71, alpha: 1)
-        if cell?.isHighlighted == true {
-            NSColor(srgbRed: 0.60, green: 0.64, blue: 0.66, alpha: 1).setFill()
+        let active = hovering || cell?.isHighlighted == true
+        if active {
+            NSColor.systemRed.setFill()
             circle.fill()
         } else {
-            NSGradient(starting: hovering ? .white : top, ending: bottom)?.draw(in: circle, angle: -90)
+            NSGradient(starting: top, ending: bottom)?.draw(in: circle, angle: -90)
         }
         NSColor.black.withAlphaComponent(0.18).setStroke()
         circle.lineWidth = 0.5
         circle.stroke()
 
-        let ink = NSColor(srgbRed: 0.16, green: 0.18, blue: 0.19, alpha: 1)
-        switch kind {
-        case .close:
-            let path = NSBezierPath()
-            let c = CGPoint(x: bounds.midX, y: bounds.midY)
-            path.move(to: CGPoint(x: c.x - 4.5, y: c.y - 4.5))
-            path.line(to: CGPoint(x: c.x + 4.5, y: c.y + 4.5))
-            path.move(to: CGPoint(x: c.x - 4.5, y: c.y + 4.5))
-            path.line(to: CGPoint(x: c.x + 4.5, y: c.y - 4.5))
-            path.lineWidth = 1.15
-            path.lineCapStyle = .round
-            ink.setStroke()
-            path.stroke()
-        case .help:
-            let text = "?" as NSString
-            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: ink]
-            let size = text.size(withAttributes: attributes)
-            text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2 + 0.5), withAttributes: attributes)
-        }
+        let ink = active ? NSColor.white : NSColor(srgbRed: 0.16, green: 0.18, blue: 0.19, alpha: 1)
+        let path = NSBezierPath()
+        let c = CGPoint(x: bounds.midX, y: bounds.midY)
+        path.move(to: CGPoint(x: c.x - 3, y: c.y - 3))
+        path.line(to: CGPoint(x: c.x + 3, y: c.y + 3))
+        path.move(to: CGPoint(x: c.x - 3, y: c.y + 3))
+        path.line(to: CGPoint(x: c.x + 3, y: c.y - 3))
+        path.lineWidth = 1.4
+        path.lineCapStyle = .round
+        ink.setStroke()
+        path.stroke()
     }
 }

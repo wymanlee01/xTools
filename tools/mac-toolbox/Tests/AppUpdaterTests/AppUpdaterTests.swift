@@ -36,6 +36,45 @@ struct GitHubReleaseTests {
         #expect(release.notes == "- 新增检查更新")
         #expect(release.appArchive?.name == "xTools-0.2.0.zip")
     }
+
+    @Test func 同版本与本地领先分别显示且都不允许降级() throws {
+        let release = try JSONDecoder().decode(GitHubRelease.self, from: Data(json.utf8))
+        let same = UpdateStatus.compare(release, to: try #require(Version("0.2")))
+        #expect(same.subtitle == "已是最新版本")
+        #expect(!same.hasUpdate && same.buttonTitle == "检查更新")
+        let ahead = UpdateStatus.compare(release, to: try #require(Version("0.2.1")))
+        #expect(ahead.subtitle == "最新正式版 0.2.0")
+        #expect(!ahead.hasUpdate && ahead.buttonTitle == "检查更新")
+    }
+
+    @Test func 手动检查仍可更新已跳过的版本() throws {
+        let release = try JSONDecoder().decode(GitHubRelease.self, from: Data(json.utf8))
+        let current = try #require(Version("0.1.9"))
+        let skipped = UpdateStatus.compare(release, to: current, skipped: "0.2.0")
+        #expect(!skipped.hasUpdate && skipped.buttonTitle == "检查更新")
+        let available = UpdateStatus.compare(release, to: current)
+        #expect(available.hasUpdate && !available.isBusy)
+        #expect(available.subtitle == "发现新版本 0.2.0")
+        #expect(available.buttonTitle == "立即更新")
+    }
+
+    @Test func 检查和安装时防止重复点击() throws {
+        #expect(UpdateStatus.checking.isBusy)
+        #expect(UpdateStatus.checking.buttonTitle == "检查中…")
+        let installing = UpdateStatus.installing(try #require(Version("0.2.0")))
+        #expect(installing.isBusy && !installing.hasUpdate)
+        #expect(installing.subtitle == "正在安装版本 0.2.0…")
+    }
+
+    @Test func 无效版本或缺少安装包时可以重试() throws {
+        for broken in [json.replacingOccurrences(of: "v0.2.0", with: "invalid"),
+                       json.replacingOccurrences(of: "xTools-0.2.0.zip", with: "other.zip")] {
+            let release = try JSONDecoder().decode(GitHubRelease.self, from: Data(broken.utf8))
+            let state = UpdateStatus.compare(release, to: try #require(Version("0.1.0")))
+            #expect(!state.hasUpdate && !state.isBusy)
+            #expect(state.detail != nil && state.buttonTitle == "重新检查")
+        }
+    }
 }
 
 struct UpdateInstallerTests {

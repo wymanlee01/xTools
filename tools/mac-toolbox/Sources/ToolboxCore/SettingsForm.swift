@@ -129,7 +129,8 @@ public final class SettingsSection: NSStackView {
         }
     }
 
-    public func row(_ title: String, control: NSView, width: CGFloat = 220, height: CGFloat = 38) {
+    public func row(_ title: String, control: NSView, width: CGFloat = 220, height: CGFloat = 38,
+                    subtitle: NSTextField? = nil) {
         if rowCount > 0 {
             let separator = NSBox()
             separator.boxType = .separator
@@ -142,8 +143,21 @@ public final class SettingsSection: NSStackView {
         label.font = .systemFont(ofSize: 13)
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let caption: NSView
+        if let subtitle {
+            subtitle.font = .systemFont(ofSize: 11)
+            subtitle.lineBreakMode = .byTruncatingTail
+            subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let labels = NSStackView(views: [label, subtitle])
+            labels.orientation = .vertical
+            labels.alignment = .leading
+            labels.spacing = 3
+            caption = labels
+        } else {
+            caption = label
+        }
         let spacer = NSView()
-        let row = NSStackView(views: [label, spacer, control])
+        let row = NSStackView(views: [caption, spacer, control])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 12

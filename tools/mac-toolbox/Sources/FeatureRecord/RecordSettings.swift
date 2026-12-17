@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import CoreMedia
 import ToolboxCore
 
-/// 录屏设置，键名都在 “record.” 下；默认值取自 iShot 的默认设置
+/// 录屏设置，键名都在 “record.” 下
 struct RecordSettings {
     let store: SettingsStore
 
@@ -11,7 +11,8 @@ struct RecordSettings {
     static let defaultToggleHotkey = Hotkey(keyCode: kVK_F9, modifiers: [])
     static let defaultPauseHotkey = Hotkey(keyCode: kVK_F9, modifiers: [.shift])
     static let formats = ["mp4", "mov"]
-    static let frameRates = [15, 25, 30, 60]
+    static let frameRates = [15, 30, 60]
+    static let defaultFrameRate = 30
     static let countdowns = [0, 3, 5]
 
     var toggleHotkey: Hotkey? { store.hotkey("hotkey.toggle", default: Self.defaultToggleHotkey) }
@@ -27,9 +28,13 @@ struct RecordSettings {
     /// 完成时动作：0 无、1 自动播放、2 打开路径
     var finishAction: Int { store.int("finishAction", default: 0) }
 
-    // 录制选项（iShot 默认 mp4、25 帧、显示光标和点击、倒计时 3 秒）
+    // 录制选项
     var format: String { store.string("format", default: "mp4") }
-    var frameRate: Int { store.int("frameRate", default: 25) }
+    var frameRate: Int {
+        let saved = store.int("frameRate", default: Self.defaultFrameRate)
+        // 旧版的 25 FPS 和其他无效值统一回退，保证设置页和录制使用相同的帧率。
+        return Self.frameRates.contains(saved) ? saved : Self.defaultFrameRate
+    }
     var countdown: Int { store.int("countdown", default: 3) }
     var showsCursor: Bool { store.bool("showsCursor", default: true) }
     var showsClicks: Bool { store.bool("showsClicks", default: true) }

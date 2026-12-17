@@ -65,7 +65,7 @@ struct ClipSnapshotRegressionTests {
         defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: directory) }
         let store = ClipStore(directory: directory)
         board.setString("first", forType: .string)
-        let snapshot = try #require(ClipCapture.snapshot(board, options: .init(), source: nil))
+        let snapshot = try #require(ClipCapture.snapshot(board, source: nil))
         board.clearContents()
         board.setString("second", forType: .string)
         #expect(ClipCapture.materialize(snapshot, directories: store.directories)?.text == "first")

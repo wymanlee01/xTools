@@ -13,20 +13,10 @@ public enum ClipCapture {
         .init("com.agilebits.onepassword"),
     ]
 
-    public struct Options {
-        public var recordImages = true
-        public var recordFiles = true
-        public init(recordImages: Bool = true, recordFiles: Bool = true) {
-            self.recordImages = recordImages
-            self.recordFiles = recordFiles
-        }
-    }
-
-    /// 读取剪贴板生成一条记录；不该记录（隐藏内容、空内容、被关闭的类型）时返回 nil
+    /// 读取剪贴板生成一条记录；忽略隐藏、临时和空白内容
     /// 图片、富文本写进 store 的目录
-    public static func read(_ board: NSPasteboard, store: ClipStore, options: Options,
-                            source: NSRunningApplication?) -> ClipItem? {
-        guard let snapshot = snapshot(board, options: options, source: source) else { return nil }
+    public static func read(_ board: NSPasteboard, store: ClipStore, source: NSRunningApplication?) -> ClipItem? {
+        guard let snapshot = snapshot(board, source: source) else { return nil }
         return materialize(snapshot, directories: store.directories)
     }
 
@@ -45,19 +35,17 @@ public enum ClipCapture {
         var date = Date()
     }
 
-    static func snapshot(_ board: NSPasteboard, options: Options, source: NSRunningApplication?) -> Snapshot? {
+    static func snapshot(_ board: NSPasteboard, source: NSRunningApplication?) -> Snapshot? {
         let revision = board.changeCount
         let types = board.types ?? []
         guard !types.contains(where: skippedTypes.contains) else { return nil }
         var value = Snapshot(kind: .text, origin: board.string(forType: PasteboardService.sourceType),
                              sourceID: source?.bundleIdentifier, sourceName: source?.localizedName)
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            guard options.recordFiles else { return nil }
             value.kind = .files
             value.paths = urls.map(\.path)
             value.text = value.paths.map { ($0 as NSString).lastPathComponent }.joined(separator: "\n")
         } else if (types.contains(.png) || types.contains(.tiff)), board.string(forType: .string) == nil {
-            guard options.recordImages else { return nil }
             value.kind = .image
             value.png = board.data(forType: .png)
             value.shadowInset = board.string(forType: PasteboardService.shadowInsetType).flatMap(Int.init)

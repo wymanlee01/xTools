@@ -98,11 +98,11 @@ struct SmartRegionTests {
     }
 
     @MainActor
-    private func makeView(smart: Bool = true, windows: [CGRect] = []) throws -> SelectionView {
+    private func makeView(legacyDisabled: Bool = false, windows: [CGRect] = []) throws -> SelectionView {
         let screen = try #require(NSScreen.main)
         let image = try sample(size: screen.frame.size, nested: true)
         let store = SettingsStore(defaults: UserDefaults(suiteName: "xtools.snap.\(UUID())")!)
-        if !smart { store.set(false, for: "smartSelection") }
+        if legacyDisabled { store.set(false, for: "smartSelection") }
         let settings = ScreenshotSettings(store: store)
         let shortcuts = ToolShortcuts(settings: store)
         let session = CaptureSession(screens: [], windows: [], shortcuts: shortcuts, settings: settings) { _, _ in }
@@ -168,12 +168,16 @@ struct SmartRegionTests {
     }
 
     @MainActor
-    @Test func 关闭智能吸附或前方有小窗口时保留窗口框选() async throws {
+    @Test func 旧版关闭设置不影响截图智能吸附() async throws {
+        let view = try makeView(legacyDisabled: true, windows: [panel])
+        await view.regionTask?.value
+        view.mouseMoved(with: try mouse(.mouseMoved))
+        #expect(view.highlight == inner)
+    }
+
+    @MainActor
+    @Test func 前方有小窗口时保留窗口框选() async throws {
         let front = CGRect(x: 125, y: 120, width: 80, height: 48)
-        let disabled = try makeView(smart: false, windows: [panel])
-        #expect(disabled.regionTask == nil)
-        disabled.mouseMoved(with: try mouse(.mouseMoved))
-        #expect(disabled.highlight == panel)
         let view = try makeView(windows: [front, panel])
         await view.regionTask?.value
         view.mouseMoved(with: try mouse(.mouseMoved))

@@ -20,7 +20,7 @@ struct ScreenshotSettingsTests {
         #expect(settings.addShadow && settings.shadowSize == 4)
         #expect(settings.addCorner && settings.cornerSize == 16)
         #expect(settings.format == .png)
-        #expect(!settings.playSound && !settings.alsoCopy && settings.genericRGB)
+        #expect(settings.genericRGB)
         #expect(settings.doubleClickAction == .copy)  // iShot doubleLeftButtonAction = 4
         #expect(settings.tipDelay == 0.5)
     }

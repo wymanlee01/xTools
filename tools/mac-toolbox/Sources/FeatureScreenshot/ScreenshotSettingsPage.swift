@@ -7,12 +7,8 @@ enum ScreenshotSettingsPage {
         SettingsPageInfo(title: "截图", symbol: "camera.viewfinder") {
             let page = SettingsForm(title: "截图")
             let settings = ScreenshotSettings(store: store)
-            let selection = page.section("框选")
-            selection.hotkey("区域截图", value: settings.captureHotkey) {
+            page.section("快捷键").hotkey("区域截图", value: settings.captureHotkey) {
                 store.set($0, for: "hotkey.capture"); onHotkeyChange()
-            }
-            selection.toggle("智能吸附（滚轮切换区域和窗口）", value: settings.smartSelection) {
-                store.set($0, for: "smartSelection")
             }
             let appearance = page.section("外观")
             appearance.slider("阴影", value: settings.shadowSize, range: 0...50, unit: "pt", enabled: settings.addShadow,
@@ -28,8 +24,6 @@ enum ScreenshotSettingsPage {
                 if let path { store.set(path, for: "saveDirectory") }
                 store.set(ask, for: "askPath")
             }
-            save.toggle("保存时同时复制", value: settings.alsoCopy) { store.set($0, for: "alsoCopy") }
-            save.toggle("截图提示音", value: settings.playSound) { store.set($0, for: "playSound") }
             return page
         }
     }

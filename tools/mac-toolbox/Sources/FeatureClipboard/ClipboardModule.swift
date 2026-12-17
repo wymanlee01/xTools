@@ -112,8 +112,7 @@ public final class ClipboardModule: ToolModule {
         if board.string(forType: PasteboardService.sourceType) == id { return }
         let source = NSWorkspace.shared.frontmostApplication
         if let bundleID = source?.bundleIdentifier, settings.ignoredApps.contains(bundleID) { return }
-        let options = ClipCapture.Options(recordImages: settings.recordImages, recordFiles: settings.recordFiles)
-        guard let snapshot = ClipCapture.snapshot(board, options: options, source: source) else { return }
+        guard let snapshot = ClipCapture.snapshot(board, source: source) else { return }
         let generation = captureGeneration
         let directories = ClipStore.Directories(root: ClipStore.defaultDirectory)
         captureQueue.async { [weak self] in
@@ -124,8 +123,7 @@ public final class ClipboardModule: ToolModule {
                     return
                 }
                 guard let item else { HUD.show("未能保存这条粘贴板记录，请检查磁盘空间"); return }
-                if (snapshot.kind == .image && !settings.recordImages) || (snapshot.kind == .files && !settings.recordFiles) ||
-                    snapshot.sourceID.map({ settings.ignoredApps.contains($0) }) == true {
+                if let sourceID = snapshot.sourceID, settings.ignoredApps.contains(sourceID) {
                     self.captureQueue.async { ClipCapture.discard(item, directories: directories) }
                     return
                 }
@@ -212,7 +210,7 @@ public final class ClipboardModule: ToolModule {
         let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let autoPaste = settings.autoPaste
         panel?.hide()
-        copy(item, plainText: plainText || settings.plainTextByDefault) { [weak self] copied in
+        copy(item, plainText: plainText) { [weak self] copied in
             guard copied else { return }
             guard autoPaste, NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else {
                 HUD.show("已拷贝，按 ⌘V 粘贴")

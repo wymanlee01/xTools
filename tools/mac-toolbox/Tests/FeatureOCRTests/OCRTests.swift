@@ -23,8 +23,8 @@ struct TextRecognizerTests {
         return context.makeImage()!
     }
 
-    @Test func 识别中英文文字() {
-        let result = TextRecognizer.recognize(render("Hello xTools 你好世界"))
+    @Test func 识别中英文文字() throws {
+        let result = try TextRecognizer.recognize(render("Hello xTools 你好世界"))
         guard case .lines(let lines) = result else { Issue.record("应该是文字结果"); return }
         let text = lines.joined()
         #expect(text.contains("Hello"))
@@ -37,7 +37,8 @@ struct TextRecognizerTests {
         // 四周留白，方便识别
         let padded = output.composited(over: CIImage(color: .white).cropped(to: output.extent.insetBy(dx: -40, dy: -40)))
         let image = try #require(CIContext().createCGImage(padded, from: padded.extent))
-        #expect(TextRecognizer.recognize(image) == .qrCodes(["https://example.com"]))
+        let result = try TextRecognizer.recognize(image)
+        #expect(result == .qrCodes(["https://example.com"]))
     }
 
     @Test func 取消换行() {

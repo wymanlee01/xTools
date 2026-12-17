@@ -14,7 +14,15 @@ enum RecordSettingsPage {
             video.popup("视频格式", options: RecordSettings.formats.map { $0.uppercased() }, selected: RecordSettings.formats.firstIndex(of: settings.format) ?? 0) {
                 store.set(RecordSettings.formats[$0], for: "format")
             }
-            video.popup("帧率", options: RecordSettings.frameRates.map { "\($0) fps" }, selected: RecordSettings.frameRates.firstIndex(of: settings.frameRate) ?? 1) {
+            let rates = RecordSettings.frameRates.map { fps in
+                switch fps {
+                case 15: return "15 FPS（节省空间）"
+                case 30: return "30 FPS（推荐）"
+                case 60: return "60 FPS（流畅）"
+                default: return "\(fps) FPS"
+                }
+            }
+            video.popup("帧率", options: rates, selected: RecordSettings.frameRates.firstIndex(of: settings.frameRate) ?? 1) {
                 store.set(RecordSettings.frameRates[$0], for: "frameRate")
             }
             video.popup("倒计时", options: RecordSettings.countdowns.map { $0 == 0 ? "关闭" : "\($0) 秒" }, selected: RecordSettings.countdowns.firstIndex(of: settings.countdown) ?? 1) {

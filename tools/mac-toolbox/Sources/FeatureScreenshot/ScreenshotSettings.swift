@@ -37,7 +37,6 @@ struct ScreenshotSettings {
 
     // 快捷键与效果
     var captureHotkey: Hotkey? { store.hotkey("hotkey.capture", default: Self.defaultHotkey) }
-    var smartSelection: Bool { store.bool("smartSelection", default: true) }
     var captureCursor: Bool { store.bool("captureCursor", default: false) }
     var crosshair: Bool { store.bool("crosshair", default: false) }
     var rightClickExit: Bool { store.bool("rightClickExit", default: true) }
@@ -59,8 +58,6 @@ struct ScreenshotSettings {
     }
     /// 普通质量：按 1 倍像素输出（默认高清，同 iShot nomalQualityImage = false）
     var normalQuality: Bool { store.bool("normalQuality", default: false) }
-    var playSound: Bool { store.bool("playSound", default: false) }
-    var alsoCopy: Bool { store.bool("alsoCopy", default: false) }
     var genericRGB: Bool { store.bool("genericRGB", default: true) }
 
     // 连贯动作
@@ -188,11 +185,5 @@ enum ScreenshotOutput {
         context.endPDFPage()
         context.closePDF()
         return data as Data
-    }
-
-    /// 截图声效（系统自带的“Screen Capture”）
-    static func playSound() {
-        let path = "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif"
-        NSSound(contentsOfFile: path, byReference: true)?.play()
     }
 }

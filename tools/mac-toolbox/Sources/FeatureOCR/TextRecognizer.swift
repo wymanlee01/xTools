@@ -41,15 +41,16 @@ public enum TextRecognizer {
         }
     }
 
-    public static func recognize(_ image: CGImage, cancellation: RecognitionCancellation? = nil) -> Result {
-        guard cancellation?.isCancelled != true else { return .lines([]) }
+    public static func recognize(_ image: CGImage, cancellation: RecognitionCancellation? = nil) throws -> Result {
+        if cancellation?.isCancelled == true { throw CancellationError() }
+        try Task.checkCancellation()
         let start = ContinuousClock.now
-        let codes = qrCodes(in: image)
+        let codes = autoreleasepool { qrCodes(in: image) }
         let qrEnd = ContinuousClock.now
         log.debug("二维码检测耗时 \(start.duration(to: qrEnd).description, privacy: .public)")
+        guard !Task.isCancelled, cancellation?.isCancelled != true else { throw CancellationError() }
         if !codes.isEmpty { return .qrCodes(codes) }
-        guard cancellation?.isCancelled != true else { return .lines([]) }
-        let lines = textLines(in: image, cancellation: cancellation)
+        let lines = try textLines(in: image, cancellation: cancellation)
         log.debug("文字识别耗时 \(qrEnd.duration(to: .now).description, privacy: .public)")
         return .lines(lines)
     }
@@ -60,16 +61,17 @@ public enum TextRecognizer {
             .compactMap { ($0 as? CIQRCodeFeature)?.messageString } ?? []
     }
 
-    static func textLines(in image: CGImage, cancellation: RecognitionCancellation? = nil) -> [String] {
+    static func textLines(in image: CGImage, cancellation: RecognitionCancellation? = nil) throws -> [String] {
+        // 识别模型版本、计算设备和缓存由 Vision 管理。
         let request = VNRecognizeTextRequest()
-        cancellation?.attach(request)
-        guard cancellation?.isCancelled != true else { return [] }
         request.recognitionLevel = .accurate
         request.minimumTextHeight = 0.001
         request.recognitionLanguages = languages
         request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-        // Vision 按从上到下返回每一行，取每行最可信的候选
+        cancellation?.attach(request)
+        guard !Task.isCancelled, cancellation?.isCancelled != true else { throw CancellationError() }
+        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+        guard !Task.isCancelled, cancellation?.isCancelled != true else { throw CancellationError() }
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 

@@ -34,6 +34,9 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         let row = moduleID.flatMap { moduleRows[$0] } ?? max(0, table.selectedRow)
         if table.selectedRow != row {
             table.selectRowIndexes([row], byExtendingSelection: false)
+        } else if row == 0, window?.isVisible == false {
+            // 关闭后重开通用页也要刷新版本和权限状态。
+            displayPage(row)
         }
         table.scrollRowToVisible(row)
         NSApp.activate(ignoringOtherApps: true)
@@ -75,7 +78,10 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         return cell
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = table.selectedRow
+        displayPage(table.selectedRow)
+    }
+
+    private func displayPage(_ row: Int) {
         guard pages.indices.contains(row) else { return }
         content.subviews.forEach { $0.removeFromSuperview() }
         let page = pages[row].makeView()

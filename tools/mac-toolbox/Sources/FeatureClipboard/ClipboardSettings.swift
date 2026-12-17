@@ -21,10 +21,6 @@ struct ClipboardSettings {
     var keepDays: Int { store.int("keepDays", default: 30) }
     /// 选中后自动粘贴到当前应用（需要辅助功能权限）
     var autoPaste: Bool { store.bool("autoPaste", default: true) }
-    /// 默认粘贴为纯文本
-    var plainTextByDefault: Bool { store.bool("plainText", default: false) }
-    var recordImages: Bool { store.bool("recordImages", default: true) }
-    var recordFiles: Bool { store.bool("recordFiles", default: true) }
     var ignoredApps: [String] {
         let raw = store.string("ignoredApps", default: Self.defaultIgnoredApps.joined(separator: ","))
         return raw.split(separator: ",").map(String.init)

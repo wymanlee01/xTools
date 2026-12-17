@@ -72,7 +72,7 @@ final class SelectionView: NSView {
         addSubview(magnifier)
         addSubview(toolbar)
 
-        if purpose == nil, settings.smartSelection {
+        if purpose == nil {
             let image = frozen.image, scale = frozen.scale
             regionTask = Task.detached(priority: .userInitiated) { [weak self] in
                 let regions = SmartRegionDetector.detect(in: image, scale: scale)

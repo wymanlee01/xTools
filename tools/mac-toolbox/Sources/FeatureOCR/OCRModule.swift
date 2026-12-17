@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import ToolboxCore
 
 /// OCR 模块：全局快捷键框选识别、截图工具栏的 OCR 按钮（实现 OCRService）
@@ -11,13 +12,22 @@ public final class OCRModule: ToolModule, OCRService {
     private var context: ToolContext?
     private var settings: OCRSettings?
     private var window: OCRWindowController?
-    private var warmup: Task<Bool, Never>?
-    private var recognitionID = UUID()
-    private var recognition: Task<Void, Never>?
-    private var timeout: Task<Void, Never>?
+    private(set) var progress: HUD.Progress?
     private var cancellation: RecognitionCancellation?
+    private var recognitionID = UUID()
+    private(set) var recognition: Task<Void, Never>?
+    private var timeout: Task<Void, Never>?
 
-    public init() {}
+    typealias Recognizer = @Sendable (CGImage, RecognitionCancellation) throws -> TextRecognizer.Result
+    private let recognizer: Recognizer
+
+    public convenience init() {
+        self.init { try TextRecognizer.recognize($0, cancellation: $1) }
+    }
+
+    init(recognizer: @escaping Recognizer) {
+        self.recognizer = recognizer
+    }
 
     public func menuItems() -> [NSMenuItem] {
         let item = NSMenuItem(title: recognition == nil ? "识别文字" : "取消文字识别", action: #selector(menuAction), keyEquivalent: "")
@@ -37,12 +47,9 @@ public final class OCRModule: ToolModule, OCRService {
         settings = OCRSettings(store: context.settings.scoped(id))
         context.services.register(OCRService.self, self)
         registerHotkey()
-        if warmup == nil { warmup = OCRWarmup.schedule() }
     }
 
     public func stop() {
-        warmup?.cancel()
-        warmup = nil
         cancelRecognition()
         window?.close()
         context?.hotkeys.unregisterAll(owner: id)
@@ -81,52 +88,71 @@ public final class OCRModule: ToolModule, OCRService {
 
     public func recognize(image: CGImage, frame: CGRect?) {
         guard let settings, let board = context?.pasteboard else { return }
-        warmup?.cancel()
-        warmup = nil
         cancelRecognition()
         let token = recognitionID
         let cancellation = RecognitionCancellation()
         self.cancellation = cancellation
         let showWindow = !settings.copyWithoutWindow
         let request = settings.alwaysCopy || !showWindow ? board.beginWrite() : nil
-        if showWindow {
-            if window == nil, let pasteboard = context?.pasteboard {
-                window = OCRWindowController(pasteboard: pasteboard)
-                window?.onCancel = { [weak self] in self?.cancelRecognition(); self?.window?.showStatus("已取消识别") }
-                window?.onClose = { [weak self] in self?.cancelRecognition() }
-            }
-            window?.showLoading()
+        if showWindow, window == nil {
+            window = OCRWindowController(pasteboard: board)
+            window?.onCancel = { [weak self] in self?.cancelRecognition(); self?.window?.showStatus("已取消识别") }
+            window?.onClose = { [weak self] in self?.cancelRecognition() }
         }
-        if !showWindow { HUD.show("正在识别文字…可从菜单栏取消") }
-        recognition = Task.detached(priority: .userInitiated) { [weak self] in
-            let text = autoreleasepool { TextRecognizer.recognize(image, cancellation: cancellation).text }
+        recognition = Task.detached(priority: .userInitiated) { [weak self, recognizer] in
+            let result = Result {
+                try autoreleasepool { try recognizer(image, cancellation) }
+            }
             guard !Task.isCancelled, !cancellation.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.recognitionID == token else { return }
-                self.timeout?.cancel()
-                self.timeout = nil
-                self.recognition = nil
-                self.cancellation = nil
-                self.deliver(text, showWindow: showWindow, request: request)
+                self.finishRecognition()
+                switch result {
+                case .success(let value):
+                    self.deliver(value.text, showWindow: showWindow, request: request)
+                case .failure(let error):
+                    let failure = error as NSError
+                    TextRecognizer.log.error("OCR 失败 \(failure.domain, privacy: .public) \(failure.code)")
+                    self.showFailure("文字识别引擎出错，请重试", showWindow: showWindow)
+                }
             }
         }
+        // 每次只根据实际等待时间显示进度，快速完成的请求不闪窗。
+        let deadline = ContinuousClock.now.advanced(by: .seconds(90))
         timeout = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 30_000_000_000)
-            guard !Task.isCancelled, let self, self.recognitionID == token else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+                guard self?.recognitionID == token else { return }
+                if showWindow { self?.window?.showLoading() }
+                else { self?.progress = HUD.progress("正在识别文字…可从菜单栏取消") }
+                try await Task.sleep(until: deadline, clock: .continuous)
+            } catch { return }
+            guard let self, self.recognitionID == token else { return }
             self.cancelRecognition()
-            if showWindow { self.window?.showStatus("识别超时，请缩小区域后重试") }
-            else { HUD.show("识别超时，请缩小区域后重试") }
+            self.showFailure("文字识别超时，请重试", showWindow: showWindow)
         }
     }
 
+    private func showFailure(_ message: String, showWindow: Bool) {
+        if showWindow { window?.showFailure(message) }
+        else { HUD.show(message) }
+    }
+
     private func cancelRecognition() {
-        recognitionID = UUID()
         cancellation?.cancel()
-        cancellation = nil
         recognition?.cancel()
+        window?.finishLoading()
+        finishRecognition()
+    }
+
+    private func finishRecognition() {
+        recognitionID = UUID()
+        cancellation = nil
         recognition = nil
         timeout?.cancel()
         timeout = nil
+        progress?.close()
+        progress = nil
     }
 
     private func deliver(_ text: String, showWindow: Bool, request: PasteboardService.WriteRequest?) {
@@ -141,9 +167,7 @@ public final class OCRModule: ToolModule, OCRService {
             window?.show(output)
         } else if text.isEmpty {
             HUD.show("没有识别到文字")
-        } else if copied {
-            HUD.show("识别结果已复制到剪贴板")
-        } else {
+        } else if !copied {
             HUD.show("剪贴板已有新内容", actionTitle: "复制识别结果") { [weak self] in
                 self?.context?.pasteboard.write(string: output, source: "ocr")
             }

@@ -6,8 +6,7 @@ import ToolboxCore
 enum GeneralSettingsPage {
     static let hideMenuBarIconKey = "general.hideMenuBarIcon"
 
-    static func make(settings: SettingsStore, currentVersion: String, onMenuBarIconChange: @escaping (Bool) -> Void,
-                     onCheckUpdates: @escaping () -> Void, onCheckPermissions: @escaping () -> Void,
+    static func make(settings: SettingsStore, updater: UpdateController, onMenuBarIconChange: @escaping (Bool) -> Void,
                      onResetAll: @escaping () -> Void) -> SettingsPageInfo {
         SettingsPageInfo(title: "通用", symbol: "gearshape") {
             let page = SettingsForm(title: "通用")
@@ -22,8 +21,26 @@ enum GeneralSettingsPage {
             let updates = page.section("更新")
             updates.toggle("自动检查更新", value: settings.bool(UpdateController.autoCheckKey, default: true)) {
                 settings.set($0, for: UpdateController.autoCheckKey)
+                if $0 { updater.checkIfEnabled() }
             }
-            updates.button("当前版本 \(currentVersion)", actionTitle: "检查更新…", action: onCheckUpdates)
+            let subtitle = NSTextField(labelWithString: "")
+            let button = NSButton(title: "检查更新", target: updater, action: #selector(UpdateController.performAction))
+            button.bezelStyle = .rounded
+            updates.row("当前版本 \(updater.currentVersion)", control: button, width: 120, height: 54, subtitle: subtitle)
+            updater.onChange = { [weak subtitle, weak button] state in
+                subtitle?.stringValue = state.subtitle
+                subtitle?.textColor = state.hasUpdate ? .systemBlue : .secondaryLabelColor
+                subtitle?.toolTip = state.detail
+                button?.isEnabled = !state.isBusy
+                if state.hasUpdate {
+                    button?.attributedTitle = NSAttributedString(string: state.buttonTitle, attributes: [
+                        .foregroundColor: NSColor.systemBlue, .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+                    ])
+                } else {
+                    button?.title = state.buttonTitle
+                }
+            }
+            updater.checkIfEnabled()
             let permissions = page.section("权限")
             let center = PermissionCenter()
             for permission in Permission.allCases {

@@ -17,9 +17,6 @@ final class PinController: NSObject {
     private let view: PinView
     private weak var manager: PinManager?
 
-    var showsControls: Bool { manager?.settings.showsControls ?? true }
-    var doubleClickCloses: Bool { manager?.settings.doubleClickClose ?? true }
-
     /// 图片原始大小（点），不含固定的阴影留边
     private var baseSize: CGSize { Self.displaySize(image, scale: pixelScale) }
 
@@ -51,14 +48,17 @@ final class PinController: NSObject {
         refreshDecoration()
         view.autoresizingMask = [.width, .height]
         window.contentView = view
-        opacity = manager.settings.defaultOpacity
-        view.setOpacity(opacity)
 
         // 选中（成为当前窗口）时蓝色光晕，失去焦点时变回灰色阴影
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyStateChanged), name: name, object: window)
         }
+        for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(positionChanged), name: name, object: window)
+        }
     }
+
+    @objc private func positionChanged() { view.refreshControls() }
 
     @objc private func keyStateChanged() {
         refreshDecoration()
@@ -76,9 +76,14 @@ final class PinController: NSObject {
         window.makeFirstResponder(view)
     }
 
+    func hide() {
+        view.hideControls()
+        window.orderOut(nil)
+    }
+
     func close() {
         NotificationCenter.default.removeObserver(self)
-        window.orderOut(nil)
+        hide()
         manager?.remove(self)
     }
 
@@ -101,13 +106,9 @@ final class PinController: NSObject {
     }
 
     func adjustOpacity(byPercent delta: Int) {
-        setOpacity(opacity + CGFloat(delta) / 100)
-        view.showHint("透明度 \(Int((opacity * 100).rounded()))%")
-    }
-
-    func setOpacity(_ value: CGFloat) {
-        opacity = PinRules.clampOpacity(value)
+        opacity = PinRules.clampOpacity(opacity + CGFloat(delta) / 100)
         view.setOpacity(opacity)
+        view.showHint("透明度 \(Int((opacity * 100).rounded()))%")
     }
 
     /// 旋转、翻转：保持窗口中心不动
@@ -176,14 +177,6 @@ final class PinController: NSObject {
         }
     }
 
-    func showHelp() {
-        let alert = NSAlert()
-        alert.messageText = "贴图"
-        alert.informativeText = "上下滚轮放大、缩小，按住 ⌥ 滚动调透明度，双击鼠标关闭贴图，点击右键查看更多操作。"
-        alert.window.level = NSWindow.Level(rawValue: window.level.rawValue + 1)
-        alert.runModal()
-    }
-
     // MARK: - 右键菜单和快捷键（菜单项、快捷键与 iShot 一致）
 
     func contextMenu() -> NSMenu {
@@ -246,6 +239,7 @@ final class PinController: NSObject {
         switch (flags, char, event.keyCode) {
         case ([.command], "c", _): copyToPasteboard()
         case ([.command, .shift], "s", _): saveAs()
+        case ([], _, 53): if !event.isARepeat { close() }  // Esc 长按不连关其他贴图
         case ([.command], "w", _): close()
         case ([.command, .shift], "w", _): manager?.closeAll()
         case ([], "0", _): setScale(50)

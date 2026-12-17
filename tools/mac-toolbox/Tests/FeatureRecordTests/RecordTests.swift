@@ -38,15 +38,27 @@ struct PauseClockTests {
 }
 
 struct RecordSettingsTests {
-    @Test func 默认值和iShot一致() {
+    @Test func 录屏默认设置() {
         let defaults = UserDefaults(suiteName: "xtools.tests.\(UUID().uuidString)")!
         let settings = RecordSettings(store: SettingsStore(defaults: defaults).scoped("record"))
         #expect(settings.format == "mp4")
-        #expect(settings.frameRate == 25)
+        #expect(RecordSettings.frameRates == [15, 30, 60])
+        #expect(settings.frameRate == 30)
         #expect(settings.countdown == 3)
         #expect(settings.showsCursor && settings.showsClicks)
         #expect(settings.saveMethod == 0 && settings.finishAction == 0)
         #expect(settings.toggleHotkey?.displayName == "F9")
         #expect(settings.pauseHotkey?.displayName == "⇧F9")
+    }
+
+    @Test func 旧帧率回退到30且保留现有有效选择() {
+        let suite = "xtools.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = RecordSettings(store: SettingsStore(defaults: defaults).scoped("record"))
+        for (saved, expected) in [(25, 30), (0, 30), (120, 30), (15, 15), (30, 30), (60, 60)] {
+            settings.store.set(saved, for: "frameRate")
+            #expect(settings.frameRate == expected)
+        }
     }
 }
