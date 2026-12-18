@@ -35,7 +35,7 @@ Requires **a Mac with Apple silicon running macOS 14 or later**. The app interfa
 
 > xTools is self-signed and has not been notarized by Apple. If macOS blocks the first launch, verify that you downloaded the app from this repository before choosing **Open Anyway** in System Settings → Privacy & Security.
 
-Open **偏好设置 → 通用** (Preferences → General) to check for updates, show or hide the menu bar icon, or change the launch-at-login setting. **The current source build enables launch at login by default** and remembers if you turn it off. In v0.2.4, you can enable it manually.
+Open **偏好设置 → 通用** (Preferences → General) to check for updates, show or hide the menu bar icon, or change the launch-at-login setting. **Starting with v0.2.5, launch at login is on by default.** The first time you open xTools after upgrading from an earlier version, it tries to enable this setting once. If you turn it off afterward, xTools remembers your choice.
 
 ## Recover something you copied earlier
 
