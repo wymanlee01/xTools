@@ -3,7 +3,7 @@
 #   dist/xTools-<版本>.dmg  给人下载安装：打开后把 xTools 拖进“应用程序”
 #   dist/xTools-<版本>.zip  给旧版本的“检查更新”下载替换
 # 步骤：1. 改 VERSION 里的版本号  2. 运行本脚本  3. 按最后打印的提示建 tag、上传（推 tag 时 Actions 会自动做）
-# 必须用 “xTools Dev” 证书签名：自动更新会校验新版本和当前版本是同一张证书
+# App 和访达扩展使用 “xTools Dev” 签名，自动更新会校验证书是否一致
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -21,7 +21,7 @@ rm -f "$ZIP"
 # ditto 打包能保留签名和扩展属性
 ditto -c -k --keepParent dist/xTools.app "$ZIP"
 
-# dmg：里面放 xTools.app 和一个指向“应用程序”文件夹的快捷方式，拖过去就装好了
+# DMG 仅封装已签名的 App 和应用程序目录快捷方式，避免自签名镜像触发额外的打开确认
 DMG="dist/xTools-$VERSION.dmg"
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
@@ -29,7 +29,6 @@ ditto dist/xTools.app "$STAGE/xTools.app"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
 hdiutil create -quiet -volname "xTools $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG"
-codesign --force --sign "xTools Dev" "$DMG"
 
 echo
 echo "已生成 $DMG 和 $ZIP"
