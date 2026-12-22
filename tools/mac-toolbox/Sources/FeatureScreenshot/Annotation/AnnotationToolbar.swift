@@ -4,7 +4,7 @@ import AppKit
 enum ToolbarAction {
     case selectTool(AnnotationTool)
     case styleChanged(AnnotationStyle)
-    case undo, save, cancel, copy, pin, ocr
+    case undo, save, cancel, copy, pin, ocr, scroll
 }
 
 /// 截图工具栏，按钮顺序、样式栏布局参照 iShot 的界面：
@@ -123,7 +123,6 @@ final class AnnotationToolbar: NSView {
     // MARK: - 主工具栏
 
     private func buildMainBar() {
-        // 顺序、提示文字、提示框尺寸都和 iShot 一致；长截图功能还没做，按钮置灰占位
         typealias Item = (symbol: String, tip: TipSpec, tool: AnnotationTool?, action: ToolbarAction?, enabled: Bool)
         func shortcut(_ title: String, _ action: ShortcutAction, width: CGFloat = 120) -> TipSpec {
             TipSpec(title: title, size: CGSize(width: width, height: 70), body: .shortcut(action, note: nil))
@@ -146,7 +145,7 @@ final class AnnotationToolbar: NSView {
             ("xmark",
              TipSpec(title: "取消截图", size: CGSize(width: 110, height: 90),
                      body: .lines(["快捷键 : ESC", "或者右键点击"])), nil, .cancel, true),
-            ("arrow.up.and.down.text.horizontal", shortcut("长截图", .scroll), nil, nil, false),
+            ("arrow.up.and.down.text.horizontal", shortcut("长截图", .scroll), nil, .scroll, true),
             ("square.and.arrow.down",
              TipSpec(title: "保存截图", size: CGSize(width: 120, height: 95), body: .shortcut(.save, note: "ㄩ是空格键")),
              nil, .save, true),

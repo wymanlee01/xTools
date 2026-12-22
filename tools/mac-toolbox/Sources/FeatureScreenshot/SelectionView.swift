@@ -47,6 +47,7 @@ final class SelectionView: NSView {
 
     /// 所在显示器
     var displayID: CGDirectDisplayID { frozen.screen.displayID }
+    var screen: NSScreen { frozen.screen }
     /// 选区定下后显示的工具栏
     private let toolbar: AnnotationToolbar
     /// 选了标注工具后才创建；创建后选区锁定，不能再移动和调整
@@ -311,6 +312,7 @@ final class SelectionView: NSView {
         case .save: session?.finish(.save)
         case .pin: session?.finish(.pin)
         case .ocr: session?.finish(.ocr)
+        case .scroll: beginScrollingCapture()
         case .cancel: session?.finish(.cancel)
         case .copy: session?.finish(.copy)
         }
@@ -439,7 +441,6 @@ final class SelectionView: NSView {
         }
     }
 
-    /// 执行快捷键对应的操作；长截图还没做
     private func perform(_ action: ShortcutAction) {
         if let tool = action.tool { select(tool); return }
         switch action {
@@ -447,8 +448,18 @@ final class SelectionView: NSView {
         case .copy: session?.finish(.copy)
         case .pin: session?.finish(.pin)
         case .ocr: session?.finish(.ocr)
+        case .scroll: beginScrollingCapture()
         default: break
         }
+    }
+
+    private func beginScrollingCapture() {
+        guard purpose == nil, !isDragging, selection != nil else { return }
+        if let canvas, !canvas.exportSnapshot().items.isEmpty {
+            HUD.show("请先撤销标注，再开始长截图")
+            return
+        }
+        session?.beginScrolling(in: self)
     }
 
     /// 方向键移动选区

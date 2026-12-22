@@ -51,6 +51,7 @@ final class CaptureSession {
     private var windows: [OverlayWindow] = []
     private var views: [SelectionView] = []
     private var activeView: SelectionView?
+    private var scrolling: ScrollingCapture?
     private let onFinish: (Result, CaptureOutput?) -> Void
     /// 按键兜底监听（截图结束时移除）
     private var keyMonitors: [Any] = []
@@ -133,7 +134,11 @@ final class CaptureSession {
         // 按键送到了 xTools 别的窗口（比如刚隐藏的粘贴板面板还占着键盘），直接转给截图界面处理，
         // Esc、回车、⌘C 等照常可用；送到遮罩上的按键不拦，由遮罩自己处理（比如正在编辑文字标注）
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard let self, !self.windows.contains(where: { $0 === event.window }),
+            guard let self else { return event }
+            if let scrolling = self.scrolling {
+                return scrolling.handleKeyDown(event) ? nil : event
+            }
+            guard !self.windows.contains(where: { $0 === event.window }),
                   let view = self.activeView ?? self.views.first(where: { $0.window?.isKeyWindow == true }) ?? self.views.first
             else { return event }
             view.keyDown(with: event)
@@ -147,6 +152,10 @@ final class CaptureSession {
     }
 
     func finish(_ result: Result) {
+        if let scrolling {
+            if result == .cancel { scrolling.cancel() }
+            return
+        }
         // 兜底监听和截图界面可能同时触发，只结束一次
         guard !windows.isEmpty else { return }
         keyMonitors.forEach(NSEvent.removeMonitor)
@@ -163,9 +172,36 @@ final class CaptureSession {
         case .cancel, .copyColor:
             break
         }
+        closeSelection()
+        onFinish(result, output)
+    }
+
+    func beginScrolling(in view: SelectionView) {
+        guard scrolling == nil, !windows.isEmpty, let frame = view.selectionOnScreen else { return }
+        let scale = view.pixelScale
+        guard frame.width * scale >= 32, frame.height * scale >= 64 else {
+            HUD.show("长截图选区太小，请扩大选区")
+            return
+        }
+        let screen = view.screen
+        let sourceRect = CGRect(x: frame.minX - screen.frame.minX, y: screen.frame.maxY - frame.maxY,
+                                width: frame.width, height: frame.height)
+        let capture = ScrollingCapture(frame: frame, screen: screen, scale: scale) { [weak self] result, output in
+            guard let self else { return }
+            self.scrolling = nil
+            self.keyMonitors.forEach(NSEvent.removeMonitor)
+            self.keyMonitors.removeAll()
+            self.onFinish(result, output)
+        }
+        scrolling = capture
+        closeSelection()
+        capture.start(sourceRect: sourceRect)
+    }
+
+    private func closeSelection() {
         for window in windows { window.orderOut(nil) }
         windows.removeAll()
         views.removeAll()
-        onFinish(result, output)
+        activeView = nil
     }
 }
