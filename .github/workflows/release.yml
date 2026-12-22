@@ -61,8 +61,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(tr -d '[:space:]' < VERSION)
-          # 说明：安装步骤 + 自动生成的更新内容
-          cat ../../.github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          # 说明：仅当 release-notes.md 标题匹配当前版本时才拼接，避免沿用旧版本说明
+          if grep -q "^## $VERSION " ../../.github/release-notes.md; then
+            cat ../../.github/release-notes.md > "$RUNNER_TEMP/notes.md"
+            printf "\n" >> "$RUNNER_TEMP/notes.md"
+          fi
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" --jq .body >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" "dist/xTools-$VERSION.dmg" "dist/xTools-$VERSION.zip" \
             --title "xTools $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
