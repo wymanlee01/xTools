@@ -1,4 +1,5 @@
 import AppKit
+import ToolboxCore
 
 /// 卡片的显示样式：按内容决定（同 PasteNow 官网截图里的效果）
 public enum ClipCardStyle: Equatable {
@@ -58,7 +59,8 @@ final class ClipCardView: NSTableCellView {
         card.frame = bounds.insetBy(dx: Self.sideMargin, dy: Self.spacing / 2)
         card.autoresizingMask = [.width, .height]
         card.wantsLayer = true
-        card.layer?.cornerRadius = 12
+        card.layer?.cornerRadius = DesignTokens.cardRadius
+        card.layer?.cornerCurve = .continuous
         addSubview(card)
         let w = card.bounds.width, h = card.bounds.height
         icon.frame = CGRect(x: 14, y: (h - 26) / 2, width: 26, height: 26)
@@ -114,7 +116,7 @@ final class ClipCardView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError() }
 
     private func updateBorder() {
-        card.layer?.borderWidth = isSelected ? 2 : 0
+        card.layer?.borderWidth = isSelected ? 1.5 : 0
         card.layer?.borderColor = NSColor.controlAccentColor.cgColor
     }
 
@@ -191,22 +193,25 @@ final class ClipRowView: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {}
 }
 
-/// 顶部的胶囊标签（全部 / 文字 / 图片 / 文件 / 收藏），选中项浅强调色底 + 强调色字
+/// 顶部的胶囊标签（全部 / 文字 / 图片 / 文件 / 收藏），选中指示器带滑动过渡动画
 final class PillTabs: NSView {
     var onSelect: ((Int) -> Void)?
     private var buttons: [NSButton] = []
+    private let indicator = NSView()
     private(set) var selected = 0
 
     init(titles: [String]) {
         super.init(frame: .zero)
+        indicator.wantsLayer = true
+        indicator.layer?.cornerRadius = 11
+        indicator.layer?.cornerCurve = .continuous
+        addSubview(indicator)
         var x: CGFloat = 0
         for (index, title) in titles.enumerated() {
             let button = NSButton(title: title, target: self, action: #selector(clicked(_:)))
             button.tag = index
             button.isBordered = false
             button.font = .systemFont(ofSize: 12, weight: .medium)
-            button.wantsLayer = true
-            button.layer?.cornerRadius = 11
             let width = (title as NSString).size(withAttributes: [.font: button.font!]).width + 22
             button.frame = CGRect(x: x, y: 0, width: width, height: 22)
             addSubview(button)
@@ -214,29 +219,41 @@ final class PillTabs: NSView {
             x += width + 4
         }
         frame.size = CGSize(width: x, height: 22)
-        refresh()
+        refresh(animated: false)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        refresh()
+        refresh(animated: false)
     }
 
     @objc private func clicked(_ sender: NSButton) {
+        guard selected != sender.tag else { return }
         selected = sender.tag
-        refresh()
+        refresh(animated: true)
         onSelect?(selected)
     }
 
-    private func refresh() {
+    private func refresh(animated: Bool) {
+        indicator.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+        if let active = buttons.first(where: { $0.tag == selected }) {
+            if animated && !DesignTokens.reduceMotion {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = DesignTokens.standardDuration
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    indicator.animator().frame = active.frame
+                }
+            } else {
+                indicator.frame = active.frame
+            }
+        }
         for button in buttons {
             let on = button.tag == selected
-            button.layer?.backgroundColor = on ? NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor : nil
             button.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
             button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-                .font: button.font ?? .systemFont(ofSize: 12),
+                .font: NSFont.systemFont(ofSize: 12, weight: on ? .semibold : .medium),
                 .foregroundColor: on ? NSColor.controlAccentColor : NSColor.labelColor,
             ])
         }

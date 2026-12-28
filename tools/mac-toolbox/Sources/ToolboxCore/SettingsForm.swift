@@ -19,11 +19,12 @@ public final class SettingsForm: NSView {
         addSubview(scroll)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 16
+        stack.spacing = DesignTokens.spacingLG + 2
         stack.detachesHiddenViews = true
         document.addSubview(stack)
         let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 22, weight: .semibold)
+        heading.font = .systemFont(ofSize: 24, weight: .semibold)
+        heading.textColor = .labelColor
         append(heading)
     }
 
@@ -114,9 +115,10 @@ public final class SettingsSection: NSStackView {
         orientation = .vertical
         alignment = .leading
         spacing = 0
-        edgeInsets = NSEdgeInsets(top: 4, left: 14, bottom: 4, right: 14)
+        edgeInsets = NSEdgeInsets(top: 4, left: 16, bottom: 4, right: 16)
         wantsLayer = true
-        layer?.cornerRadius = 9
+        layer?.cornerRadius = DesignTokens.cardRadius
+        layer?.cornerCurve = .continuous
         layer?.borderWidth = 0.5
         refreshColors()
     }
@@ -124,18 +126,21 @@ public final class SettingsSection: NSStackView {
     public override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); refreshColors() }
     private func refreshColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.55).cgColor
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            layer?.backgroundColor = (isDark
+                ? NSColor.white.withAlphaComponent(0.05)
+                : NSColor.controlBackgroundColor.withAlphaComponent(0.75)).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(DesignTokens.increaseContrast ? 0.85 : 0.45).cgColor
         }
     }
 
-    public func row(_ title: String, control: NSView, width: CGFloat = 220, height: CGFloat = 38,
+    public func row(_ title: String, control: NSView, width: CGFloat = 220, height: CGFloat = 42,
                     subtitle: NSTextField? = nil) {
         if rowCount > 0 {
             let separator = NSBox()
             separator.boxType = .separator
             addArrangedSubview(separator)
-            separator.widthAnchor.constraint(equalTo: widthAnchor, constant: -28).isActive = true
+            separator.widthAnchor.constraint(equalTo: widthAnchor, constant: -32).isActive = true
             separator.heightAnchor.constraint(equalToConstant: 1).isActive = true
         }
         rowCount += 1
@@ -162,7 +167,7 @@ public final class SettingsSection: NSStackView {
         row.alignment = .centerY
         row.spacing = 12
         addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: widthAnchor, constant: -28).isActive = true
+        row.widthAnchor.constraint(equalTo: widthAnchor, constant: -32).isActive = true
         row.heightAnchor.constraint(equalToConstant: height).isActive = true
         control.widthAnchor.constraint(equalToConstant: width).isActive = true
     }

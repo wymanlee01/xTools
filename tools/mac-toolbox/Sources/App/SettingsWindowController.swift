@@ -19,10 +19,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         }
         self.pages = pages
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 820, height: 640),
-                              styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "xTools 设置"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.contentMinSize = CGSize(width: 680, height: 500)
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)
@@ -45,23 +46,27 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
 
     private func buildLayout() {
         guard let root = window?.contentView else { return }
-        let sidebar = NSVisualEffectView(frame: CGRect(x: 0, y: 0, width: 176, height: 640))
+        let sidebar = NSVisualEffectView(frame: CGRect(x: 0, y: 0, width: 184, height: root.bounds.height))
         sidebar.material = .sidebar
         sidebar.blendingMode = .behindWindow
+        sidebar.autoresizingMask = [.height]
         root.addSubview(sidebar)
-        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 176, height: 586))
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 8, width: 184, height: root.bounds.height - 54))
         scroll.drawsBackground = false
+        scroll.autoresizingMask = [.width, .height]
         let column = NSTableColumn(identifier: .init("page"))
-        column.width = 168
+        column.width = 172
         table.addTableColumn(column)
         table.headerView = nil
         table.backgroundColor = .clear
-        table.rowHeight = 38
+        table.rowHeight = 36
         table.style = .sourceList
         table.dataSource = self
         table.delegate = self
         scroll.documentView = table
         sidebar.addSubview(scroll)
+        content.frame = CGRect(x: 184, y: 0, width: root.bounds.width - 184, height: root.bounds.height)
+        content.autoresizingMask = [.width, .height]
         root.addSubview(content)
     }
     func numberOfRows(in tableView: NSTableView) -> Int { pages.count }
@@ -71,8 +76,8 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         icon.frame = CGRect(x: 10, y: 9, width: 18, height: 18)
         icon.contentTintColor = .controlAccentColor
         let label = NSTextField(labelWithString: pages[row].title)
-        label.font = .systemFont(ofSize: 13)
-        label.frame = CGRect(x: 38, y: 10, width: 122, height: 18)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.frame = CGRect(x: 36, y: 9, width: 128, height: 18)
         cell.addSubview(icon)
         cell.addSubview(label)
         return cell
@@ -88,5 +93,11 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
         page.frame = content.bounds
         page.autoresizingMask = [.width, .height]
         content.addSubview(page)
+        if !DesignTokens.reduceMotion {
+            page.alphaValue = 0
+            Motion.animate(duration: DesignTokens.quickDuration) {
+                page.animator().alphaValue = 1
+            }
+        }
     }
 }

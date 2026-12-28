@@ -32,7 +32,7 @@ enum DoubleClickAction: Int, CaseIterable {
 struct ScreenshotSettings {
     let store: SettingsStore
 
-    static let defaultHotkey = Hotkey(keyCode: kVK_F5, modifiers: [])
+    static let defaultHotkey = Hotkey(keyCode: kVK_F1, modifiers: [])
     static let modifierKeys = ["Option", "Command", "Control"]
 
     // 快捷键与效果

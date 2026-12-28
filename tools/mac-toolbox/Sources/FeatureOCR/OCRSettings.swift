@@ -6,7 +6,7 @@ struct OCRSettings {
     let store: SettingsStore
 
     /// 默认 F8（iShot 用 ⌥O，这里避开）
-    static let defaultHotkey = Hotkey(keyCode: kVK_F8, modifiers: [])
+    static let defaultHotkey = Hotkey(keyCode: kVK_F4, modifiers: [])
 
     var hotkey: Hotkey? { store.hotkey("hotkey", default: Self.defaultHotkey) }
     /// 取消换行

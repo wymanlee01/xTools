@@ -6,7 +6,7 @@ struct ClipboardSettings {
     let store: SettingsStore
 
     /// 默认 F7 打开粘贴板面板
-    static let defaultHotkey = Hotkey(keyCode: kVK_F7, modifiers: [])
+    static let defaultHotkey = Hotkey(keyCode: kVK_F3, modifiers: [])
     static let limits = [100, 300, 500, 1000, 5000]
     /// 保存天数，0 表示永久
     static let keepDaysOptions = [1, 7, 30, 90, 0]

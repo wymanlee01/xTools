@@ -54,6 +54,6 @@ struct TextRecognizerTests {
 
 struct OCRSettingsShortcutTests {
     @Test func 默认快捷键() {
-        #expect(OCRSettings.defaultHotkey.displayName == "F8")
+        #expect(OCRSettings.defaultHotkey.displayName == "F4")
     }
 }

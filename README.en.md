@@ -17,11 +17,11 @@
 
 | Key | Tool | What to do next |
 | :---: | --- | --- |
-| <kbd>F5</kbd> | Screenshot | Select an area and annotate it. Press Return to copy, Space to save and copy, `T` to pin or `O` to read text. |
-| <kbd>F6</kbd> | Pin | Float the text or image you just copied above other windows. Shift-F6 hides or shows all pins. |
-| <kbd>F7</kbd> | Clipboard history | Type to search, then use the arrow keys to select an item. Return pastes it. Shift-Return pastes plain text. |
-| <kbd>F8</kbd> | Text and QR codes | Select a region and press Return. If it contains a QR code, xTools reads that first. |
-| <kbd>F9</kbd> | Screen recording | Select a region and press Return to start. Shift-F9 pauses or resumes. Press F9 again to stop. |
+| <kbd>F1</kbd> | Screenshot | Select an area and annotate it. Press Return to copy, Space to save and copy, `T` to pin or `O` to read text. |
+| <kbd>F2</kbd> | Pin | Float the text or image you just copied above other windows. Shift-F2 hides or shows all pins. |
+| <kbd>F3</kbd> | Clipboard history | Type to search, then use the arrow keys to select an item. Return pastes it. Shift-Return pastes plain text. |
+| <kbd>F4</kbd> | Text and QR codes | Select a region and press Return. If it contains a QR code, xTools reads that first. |
+| <kbd>F5</kbd> | Screen recording | Select a region and press Return to start. Shift-F5 pauses or resumes. Press F5 again to stop. |
 
 Hold `fn` if the function keys trigger system actions. To change a shortcut, open Preferences (偏好设置) from the menu bar and select the tool.
 
@@ -41,7 +41,7 @@ Open **偏好设置 → 通用** (Preferences → General) to check for updates,
 
 <img align="right" src="docs/images/clipboard.png" width="236" alt="Clipboard history showing a favorite, a color swatch, a code snippet and a link">
 
-Copied a link just after copying a snippet of code? Press F7 in your editor, type a few characters from the snippet, select it and press Return to paste at the cursor.
+Copied a link just after copying a snippet of code? Press F3 in your editor, type a few characters from the snippet, select it and press Return to paste at the cursor.
 
 - **Preview** an item with Space when the search field is empty.
 - **Favorite** an item with Command-P to find it again in 收藏.
@@ -54,7 +54,7 @@ History stays on your Mac. By default, xTools keeps up to **300** items for **30
 
 ## Keep a reference in view
 
-Press F5 and hover over a dialog or card. Scroll to switch between the card and its enclosing window, then click to select. Press `T` to pin the selection in place and switch back to your editor. Scroll to zoom, Option-scroll to adjust opacity or double-click to close.
+Press F1 and hover over a dialog or card. Scroll to switch between the card and its enclosing window, then click to select. Press `T` to pin the selection in place and switch back to your editor. Scroll to zoom, Option-scroll to adjust opacity or double-click to close.
 
 To work in both windows, select the reference window and press Control-Option-Left. Select your editor and press Control-Option-Right. Control-Option-Delete restores the active window to its previous size and position.
 

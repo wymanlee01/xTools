@@ -272,7 +272,7 @@ struct ClipSearchTests {
 
 struct ClipboardSettingsShortcutTests {
     @Test func 默认快捷键() {
-        #expect(ClipboardSettings.defaultHotkey.displayName == "F7")
+        #expect(ClipboardSettings.defaultHotkey.displayName == "F3")
     }
 }
 

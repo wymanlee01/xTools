@@ -169,8 +169,8 @@ struct PinSettingsTests {
         let settings = PinSettings(store: SettingsStore(defaults: defaults).scoped("pin"))
         #expect(!settings.pinnedToOneSpace)
         #expect(settings.cornerRadius == 8)
-        #expect(settings.pasteHotkey?.displayName == "F6")
-        #expect(settings.toggleHotkey?.displayName == "⇧F6")
+        #expect(settings.pasteHotkey?.displayName == "F2")
+        #expect(settings.toggleHotkey?.displayName == "⇧F2")
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import ToolboxCore
 
 /// 粘贴板面板，样式参考 PasteNow 官网截图：在鼠标旁弹出、上下玻璃栏；
 /// 顶栏（固定按钮、搜索框、设置齿轮）+ 胶囊分类标签 + 卡片列表 + 底栏条数
@@ -74,14 +75,9 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
         var size = Self.defaultSize
         if let saved = savedSize?().map(NSSizeFromString), saved.width > 0, saved.height > 0 { size = saved }
         setFrame(Self.frame(near: mouse, size: size, in: visible), display: false)
-        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !isVisible { alphaValue = animate ? 0 : 1 }
+        let shouldAnimate = !isVisible
         present()
-        guard animate else { return }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.11
-            animator().alphaValue = 1
-        }
+        if shouldAnimate { Motion.presentPanel(self) }
     }
 
     private func present() {
@@ -281,22 +277,10 @@ final class ClipboardPanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate,
     private func addGlassBar(to root: NSView, height: CGFloat, atTop: Bool) -> NSView {
         let frame = CGRect(x: 0, y: atTop ? root.bounds.height - height : 0,
                            width: root.bounds.width, height: height)
-        let controls = ClipboardBarContent(frame: CGRect(origin: .zero, size: frame.size))
+        let bar = GlassSurfaceView(frame: frame, cornerRadius: 0, material: .headerView, blendingMode: .withinWindow)
+        let controls = ClipboardBarContent(frame: bar.contentView.bounds)
         controls.autoresizingMask = [.width, .height]
-        let bar: NSView
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView(frame: frame)
-            glass.cornerRadius = 0
-            glass.style = .regular
-            glass.contentView = controls
-            bar = glass
-        } else {
-            bar = blurBar(frame: frame, controls: controls)
-        }
-        #else
-        bar = blurBar(frame: frame, controls: controls)
-        #endif
+        bar.contentView.addSubview(controls)
         bar.autoresizingMask = [.width, atTop ? .minYMargin : .maxYMargin]
         root.addSubview(bar)
         return controls

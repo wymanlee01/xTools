@@ -7,8 +7,8 @@ struct PinSettings {
     let store: SettingsStore
 
     /// 默认 F6 贴剪贴板、⇧F6 隐藏/显示全部（iShot 用 ⌥S、⌥H，这里避开）
-    static let defaultPasteHotkey = Hotkey(keyCode: kVK_F6, modifiers: [])
-    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F6, modifiers: [.shift])
+    static let defaultPasteHotkey = Hotkey(keyCode: kVK_F2, modifiers: [])
+    static let defaultToggleHotkey = Hotkey(keyCode: kVK_F2, modifiers: [.shift])
 
     var pasteHotkey: Hotkey? { store.hotkey("hotkey.paste", default: Self.defaultPasteHotkey) }
     var toggleHotkey: Hotkey? { store.hotkey("hotkey.toggle", default: Self.defaultToggleHotkey) }

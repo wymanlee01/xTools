@@ -1,4 +1,5 @@
 import AppKit
+import ToolboxCore
 
 /// 工具栏触发的动作
 enum ToolbarAction {
@@ -90,8 +91,18 @@ final class AnnotationToolbar: NSView {
         style.size = tool.usesLineWidth ? strokeSize : otherSize
         activeTool = tool
         for (t, button) in toolButtons { button.isOn = t == tool }
+        let wasHidden = styleBar.isHidden
         styleBar.configure(for: tool, style: style)
         styleBar.isHidden = false
+        if wasHidden && !DesignTokens.reduceMotion {
+            styleBar.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = DesignTokens.quickDuration
+                styleBar.animator().alphaValue = 1
+            }
+        } else {
+            styleBar.alphaValue = 1
+        }
         needsLayout = true
     }
 
@@ -181,7 +192,7 @@ final class AnnotationToolbar: NSView {
                     }
                 }
             }
-            mainBar.addSubview(button)
+            mainBar.contentView.addSubview(button)
         }
         undoButton.isEnabled = false
     }
@@ -309,11 +320,11 @@ final class TipBox: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
-        (isDark ? NSColor(srgbRed: 0.141, green: 0.141, blue: 0.141, alpha: 1) : NSColor.white).setFill()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: DesignTokens.barRadius, yRadius: DesignTokens.barRadius)
+        (isDark ? NSColor(white: 0.12, alpha: 0.92) : NSColor.white.withAlphaComponent(0.95)).setFill()
         path.fill()
-        NSColor.gray.setStroke()
-        path.lineWidth = 0.3
+        (isDark ? NSColor.white.withAlphaComponent(0.18) : NSColor.black.withAlphaComponent(0.12)).setStroke()
+        path.lineWidth = 0.5
         path.stroke()
     }
 }
@@ -571,16 +582,16 @@ private final class StyleBar: NSView {
         arrow.line(to: CGPoint(x: arrowX, y: tipY))
         arrow.line(to: CGPoint(x: arrowX + 7, y: baseY))
         arrow.close()
-        let path = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6)
+        let path = NSBezierPath(roundedRect: body, xRadius: DesignTokens.barRadius, yRadius: DesignTokens.barRadius)
         path.append(arrow)
         BarView.fill.setFill()
         path.fill()
         BarView.border.setStroke()
-        NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6).stroke()
+        NSBezierPath(roundedRect: body, xRadius: DesignTokens.barRadius, yRadius: DesignTokens.barRadius).stroke()
 
-        // 分隔线：原版界面里是 (101, 3, 5, 34) 和 (176, 3, 5, 34) 的竖线
-        NSColor.white.withAlphaComponent(0.15).setFill()
-        for x in [104.0, 179.0] { CGRect(x: x, y: offsetY + 4, width: 1, height: 34).fill() }
+        // 分隔线：柔和细线
+        NSColor.white.withAlphaComponent(0.12).setFill()
+        for x in [104.0, 179.0] { CGRect(x: x, y: offsetY + 6, width: 1, height: 32).fill() }
     }
 
     // MARK: - 控件工厂
@@ -621,18 +632,23 @@ private final class StyleBar: NSView {
 
 // MARK: - 小部件
 
-/// 深色圆角底板（颜色取自原版界面：填充 #2E2E2E，边框 #666666，圆角 6）
+/// 统一深色玻璃浮层底板
 private final class BarView: NSView {
-    static let fill = NSColor(srgbRed: 0.180, green: 0.180, blue: 0.180, alpha: 1)
-    static let border = NSColor(srgbRed: 0.401, green: 0.402, blue: 0.402, alpha: 1)
+    static let fill = NSColor(white: 0.14, alpha: 0.88)
+    static let border = NSColor.white.withAlphaComponent(0.18)
 
-    override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        Self.fill.setFill()
-        path.fill()
-        Self.border.setStroke()
-        path.stroke()
+    private let surface = GlassSurfaceView(frame: .zero, cornerRadius: DesignTokens.barRadius,
+                                           material: .hudWindow, blendingMode: .behindWindow, forcedDark: true)
+    var contentView: NSView { surface.contentView }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        surface.frame = bounds
+        surface.autoresizingMask = [.width, .height]
+        addSubview(surface)
     }
+
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// 只有图标的按钮：常态浅灰，选中蓝色，不可用时半透明
@@ -700,13 +716,16 @@ final class IconButton: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let image else { return }
-        // 悬停时画一块圆角底色，让可点范围一眼看得出来
-        if hovering && isEnabled {
+        // 悬停或选中时画一块柔和圆角底色
+        if isOn && isEnabled {
+            NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 6), xRadius: DesignTokens.controlRadius, yRadius: DesignTokens.controlRadius).fill()
+        } else if hovering && isEnabled {
             NSColor.white.withAlphaComponent(0.12).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 6), xRadius: 6, yRadius: 6).fill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 6), xRadius: DesignTokens.controlRadius, yRadius: DesignTokens.controlRadius).fill()
         }
         let tint: NSColor = !isEnabled ? .white.withAlphaComponent(0.25)
-            : isOn ? .systemBlue : hovering ? .white : NSColor(white: 0.84, alpha: 1)
+            : isOn ? .controlAccentColor : hovering ? .white : NSColor(white: 0.88, alpha: 1)
         // 等比缩放到 fitSize 见方以内并居中
         let scale = fitSize / max(image.size.width, image.size.height)
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
@@ -739,7 +758,7 @@ private final class ColorSwatch: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor(cgColor: color.cgColor())?.setFill()
-        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 2, yRadius: 2)
+        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: DesignTokens.swatchRadius, yRadius: DesignTokens.swatchRadius)
         inner.fill()
         (isSelected ? NSColor.white : NSColor.white.withAlphaComponent(0.2)).setStroke()
         inner.lineWidth = isSelected ? 1.5 : 0.5
@@ -749,7 +768,7 @@ private final class ColorSwatch: NSView {
     static func image(_ color: AnnotationColor, size: CGSize) -> NSImage {
         NSImage(size: size, flipped: false) { rect in
             NSColor(cgColor: color.cgColor())?.setFill()
-            NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 2, yRadius: 2).fill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: DesignTokens.swatchRadius, yRadius: DesignTokens.swatchRadius).fill()
             return true
         }
     }

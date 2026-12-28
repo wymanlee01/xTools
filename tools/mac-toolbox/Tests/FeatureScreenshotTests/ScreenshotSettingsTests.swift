@@ -13,7 +13,7 @@ struct ScreenshotSettingsTests {
 
     @Test func 截图设置默认值() {
         let settings = makeSettings()
-        #expect(settings.captureHotkey?.displayName == "F5")
+        #expect(settings.captureHotkey?.displayName == "F1")
         #expect(!settings.captureCursor)
         #expect(!settings.crosshair)
         #expect(settings.rightClickExit)

@@ -1,6 +1,7 @@
 import AppKit
+import ToolboxCore
 
-/// 开始录制前的倒计时（同 iShot 的 CircleCounterView：半透明黑底、白色圆弧随时间缩短、HelveticaNeue-Bold 45 号数字）
+/// 开始录制前的倒计时（统一玻璃浮层、圆头进度弧、等宽数字）
 @MainActor
 final class CountdownWindow: NSPanel {
     private var timer: Timer?
@@ -13,7 +14,15 @@ final class CountdownWindow: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         ignoresMouseEvents = true
-        contentView = counter
+        let host = GlassSurfaceView(frame: CGRect(x: 0, y: 0, width: 150, height: 150),
+                                    cornerRadius: DesignTokens.countdownRadius,
+                                    material: .hudWindow,
+                                    blendingMode: .behindWindow,
+                                    forcedDark: true)
+        counter.frame = host.contentView.bounds
+        counter.autoresizingMask = [.width, .height]
+        host.contentView.addSubview(counter)
+        contentView = host
     }
 
     /// 倒数 seconds 秒后回调；0 秒直接回调
@@ -21,6 +30,7 @@ final class CountdownWindow: NSPanel {
         cancel()
         guard seconds > 0 else { completion(); return }
         orderFrontRegardless()
+        Motion.presentPanel(self)
         let start = ProcessInfo.processInfo.systemUptime
         counter.update(remaining: Double(seconds), total: Double(seconds))
         let interval = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.2 : 1.0 / 30
@@ -59,22 +69,29 @@ private final class CountdownView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(white: 0, alpha: 0.5).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
-
-        // 圆弧从顶部开始，按剩余时间比例画
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let radius = bounds.width / 2 - 22
+
+        // 柔和底轨
+        let track = NSBezierPath()
+        track.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360)
+        track.lineWidth = 5
+        NSColor.white.withAlphaComponent(0.16).setStroke()
+        track.stroke()
+
+        // 圆头进度弧从顶部开始，按剩余时间比例画
         let arc = NSBezierPath()
         let fraction = remaining / total
-        arc.appendArc(withCenter: center, radius: bounds.width / 2 - 20, startAngle: 90,
+        arc.appendArc(withCenter: center, radius: radius, startAngle: 90,
                       endAngle: 90 - 360 * fraction, clockwise: true)
-        arc.lineWidth = 6
+        arc.lineWidth = 5
+        arc.lineCapStyle = .round
         NSColor.white.setStroke()
         arc.stroke()
 
         let text = "\(Int(remaining.rounded(.up)))" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont(name: "HelveticaNeue-Bold", size: 45) ?? .boldSystemFont(ofSize: 45),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 46, weight: .semibold),
             .foregroundColor: NSColor.white,
         ]
         let size = text.size(withAttributes: attributes)
