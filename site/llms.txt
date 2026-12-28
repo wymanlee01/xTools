@@ -1,0 +1,43 @@
+# xTools
+
+> Native macOS menu bar toolbox combining screenshot annotation, scrolling capture, color picking, screen pinning, local clipboard history, offline OCR & QR reading, screen recording, window tiling, and a Finder context menu extension.
+
+xTools runs on Apple silicon Macs with macOS 14 or later. The app interface is currently in Chinese. It is self-signed and not notarized by Apple.
+
+## Key Facts
+
+- **Platform**: macOS 14+ (Apple silicon only, no Intel build yet)
+- **Form factor**: Menu bar app (no Dock icon), built with Swift 6
+- **App language**: Chinese UI; documentation available in Chinese and English
+- **Signing**: Self-signed, not Apple notarized (first launch may require System Settings → Privacy & Security → Open Anyway)
+- **Privacy & local storage**: Clipboard history is stored locally at `~/Library/Application Support/xTools/clipboard/` (default: 300 non-favorite items, 30 days). Keychain Access, Passwords, 1Password, Bitwarden, and LastPass are excluded by default, and concealed/transient/auto-generated pasteboard items are skipped.
+- **Offline OCR**: Powered by macOS Vision (Simplified & Traditional Chinese, English, French, Italian, German, Spanish, Portuguese). QR codes are detected first when present.
+
+## Core Tools & Default Shortcuts
+
+- **F1 — Screenshot & Annotation**: Window/region capture, arrows/shapes/blur/mosaic/text/step numbers/highlight, color picker (`C` for HEX, `⇧C` for RGB), scrolling long capture (`S`), press `T` to pin or `O` for OCR.
+- **F2 — Pin to Screen**: Float copied images, PDFs, or text above other windows. Scroll to zoom, Option-scroll for opacity, `⇧F2` to hide/show all pins, double-click to close.
+- **F3 — Clipboard History**: Search recent text, images, and files locally. Space previews when the search field is empty, `⌘P` favorites, `⌘1`–`⌘9` quick paste, `⇧↩` pastes plain text.
+- **F4 — OCR & QR Code**: Extract text from images or video frames using macOS Vision; prioritizes QR codes when detected in the selection.
+- **F5 — Screen Recording**: Region capture to MP4/MOV at 15/30/60 FPS with `⇧F5` pause/resume. Optional system audio and microphone (microphone requires macOS 15+).
+- **⌃⌥← / ⌃⌥→ — Window Tiling**: Halves, quarters (`U`/`I`/`J`/`K`), maximize (`↩`), center (`C`), move across displays (`⌃⌥⌘←`/`→`), restore (`⌃⌥⌫`).
+- **Finder Extension**: Right-click to create Text, Markdown, RTF, Word, or Excel files (plus custom templates), copy paths, and copy/move files to favorite folders.
+
+## Links
+
+- [Website (Chinese)](https://wymanlee01.github.io/xTools/)
+- [Website (English)](https://wymanlee01.github.io/xTools/en/)
+- [Latest Release & Download (DMG)](https://github.com/wymanlee01/xTools/releases/latest)
+- [GitHub Repository](https://github.com/wymanlee01/xTools)
+- [README (Chinese)](https://github.com/wymanlee01/xTools/blob/main/README.md)
+- [README (English)](https://github.com/wymanlee01/xTools/blob/main/README.en.md)
+- [Full User & Dev Guide (Chinese)](https://github.com/wymanlee01/xTools/blob/main/tools/mac-toolbox/README.md)
+- [Issues](https://github.com/wymanlee01/xTools/issues)
+
+## Common Questions
+
+- **Does xTools run on Intel Macs?** No. Current builds require Apple silicon and macOS 14 or later.
+- **Where is clipboard history stored?** Locally on the Mac at `~/Library/Application Support/xTools/clipboard/`. Password managers are ignored by default, and users can configure retention or add ignored apps.
+- **How does OCR work?** It runs locally using macOS Vision and supports Simplified/Traditional Chinese, English, French, Italian, German, Spanish, and Portuguese. QR codes take priority when present.
+- **What permissions are required?** Screen Recording for screenshots, OCR, and recording; Accessibility for automatic pasting and window tiling. The Finder extension is enabled separately in System Settings.
+- **How do I update xTools?** Use Preferences → General to check for updates. Download the DMG for manual installation; the ZIP asset is used for in-app updates.

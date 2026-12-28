@@ -25,13 +25,71 @@
     "@type": "SoftwareApplication",
     "name": "xTools",
     "url": "https://wymanlee01.github.io/xTools/",
-    "description": "xTools 是原生 macOS 菜单栏工具箱。用快捷键截图标注、置顶贴图、搜索剪贴板历史、提取屏幕文字或录屏，还能分屏和扩展访达右键菜单。",
+    "inLanguage": "zh-Hans",
+    "description": "xTools 是原生 macOS 菜单栏工具箱。用快捷键截图标注、长截图取色、置顶贴图、搜索本地剪贴板历史、离线 OCR 与二维码识别、区域录屏、分屏和扩展访达右键菜单。",
     "operatingSystem": "macOS 14+",
     "processorRequirements": "Apple silicon",
     "applicationCategory": "UtilitiesApplication",
+    "featureList": [
+      "截图标注、长截图拼接与屏幕取色",
+      "置顶悬浮贴图",
+      "纯本地剪贴板历史与收藏（默认忽略密码管理器）",
+      "基于 macOS Vision 的离线 OCR 文字识别与二维码读取",
+      "区域录屏（MP4/MOV，可选系统声音与麦克风）",
+      "窗口分屏与跨显示器移动",
+      "访达右键菜单扩展（新建文件、自定义模板与路径拷贝）"
+    ],
     "downloadUrl": "https://github.com/wymanlee01/xTools/releases/latest",
     "screenshot": "https://wymanlee01.github.io/xTools/images/clipboard.png",
     "sameAs": "https://github.com/wymanlee01/xTools"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "支持 Intel Mac 吗？",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "目前安装包仅支持搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。"
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "剪贴板历史保存在哪里？隐私安全吗？",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "历史记录保存在本机 ~/Library/Application Support/xTools/clipboard/，默认最多保留 300 条未收藏记录、超过 30 天自动清理。默认忽略钥匙串访问、密码、1Password、Bitwarden 和 LastPass，并跳过隐藏、临时或自动生成的内容。"
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "OCR 文字识别支持哪些语言？需要联网吗？",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "OCR 基于 macOS Vision 在本地识别，无需联网，支持简繁中文、英语、法语、意大利语、德语、西班牙语和葡萄牙语。选区内有二维码时会优先读取二维码。"
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "和单个截图或剪贴板小工具有什么区别？",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "xTools 将截图与长截图、贴图、剪贴板历史、离线 OCR、录屏、窗口分屏和访达右键菜单整合在一个原生 Swift 菜单栏应用中，减少同时安装多个常驻工具的开销。"
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "如何更新？",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "在「偏好设置 → 通用」中检查更新。手动安装请选择 DMG，ZIP 用于应用内更新。"
+        }
+      }
+    ]
   }
   </script>
 </head>
@@ -64,13 +122,13 @@
     <p>点击功能查看用法。若功能键控制亮度或音量，请同时按住 fn。</p>
     <div class="columns">
     <div>
-      <details><summary><kbd>F1</kbd>截图标注</summary><p>拖动框选或单击窗口，标注后按回车复制、空格保存，按 T 直接贴在屏幕上。</p></details>
+      <details><summary><kbd>F1</kbd>截图标注</summary><p>拖动框选或单击窗口，标注后按回车复制、空格保存，按 T 直接贴在屏幕上。按 S 可长截图拼接，框选前按 C 或 ⇧C 取色。</p></details>
       <details><summary><kbd>F2</kbd>悬浮贴图</summary><p>把刚复制的图片或文字悬浮在窗口上方。滚动缩放，按住 ⌥ 滚动调整透明度，双击关闭。</p></details>
-      <details open><summary><kbd>F3</kbd>剪贴板历史</summary><p>输入关键词找回刚才复制的内容，按空格预览（搜索框为空时），按 ⇧↩ 粘贴纯文本。</p></details>
-      <details><summary><kbd>F4</kbd>文字识别</summary><p>框选图片或视频里的文字，按回车进行 OCR 识别。选区里有二维码时会优先读取二维码。</p></details>
-      <details><summary><kbd>F5</kbd>区域录屏</summary><p>框选并确认录制区域，按 ⇧F5 暂停或继续，再按 F5 结束录制。</p></details>
+      <details open><summary><kbd>F3</kbd>剪贴板历史</summary><p>输入关键词找回刚才复制的内容，按空格预览（搜索框为空时），按 ⇧↩ 粘贴纯文本。数据保存在本机，默认忽略密码管理器。</p></details>
+      <details><summary><kbd>F4</kbd>文字识别</summary><p>基于 macOS Vision 离线识别图片或视频里的文字，支持中英法意德西葡。选区里有二维码时会优先读取二维码。</p></details>
+      <details><summary><kbd>F5</kbd>区域录屏</summary><p>框选并确认录制区域，按 ⇧F5 暂停或继续，再按 F5 结束录制。支持 MP4/MOV 与可选系统声音。</p></details>
       <details><summary><kbd>⌃⌥←</kbd>窗口分屏</summary><p>用 ⌃⌥← 和 ⌃⌥→ 将两个窗口分别贴到左右两侧，按 ⌃⌥⌫ 还原当前窗口。</p></details>
-      <details><summary><kbd>Finder</kbd>访达扩展</summary><p>在系统设置中启用扩展后，右键新建 Markdown、Word 或 Excel 文件，或拷贝文件路径。</p></details>
+      <details><summary><kbd>Finder</kbd>访达扩展</summary><p>在系统设置中启用扩展后，右键新建文本、Markdown、RTF、Word 或 Excel 文件（支持自定义模板），或拷贝文件路径。</p></details>
     </div>
     <figure>
       <a href="./images/settings.png"><img loading="lazy" width="1640" height="1280" src="./images/settings.png" alt="查看剪贴板偏好设置大图"></a>
@@ -87,6 +145,9 @@
     </ol>
     <h2>常见问题</h2>
     <details><summary>支持 Intel Mac 吗？</summary><p>目前安装包仅支持搭载 Apple 芯片且运行 macOS 14 或更高版本的 Mac。</p></details>
+    <details><summary>剪贴板历史保存在哪里？隐私安全吗？</summary><p>历史记录保存在本机 <code>~/Library/Application Support/xTools/clipboard/</code>，默认最多保留 300 条未收藏记录、超过 30 天自动清理。默认忽略钥匙串访问、密码、1Password、Bitwarden 和 LastPass，并跳过隐藏、临时或自动生成的内容。</p></details>
+    <details><summary>OCR 文字识别支持哪些语言？需要联网吗？</summary><p>OCR 基于 macOS Vision 在本地识别，无需联网，支持简繁中文、英语、法语、意大利语、德语、西班牙语和葡萄牙语。选区内有二维码时会优先读取二维码。</p></details>
+    <details><summary>和单个截图或剪贴板小工具有什么区别？</summary><p>xTools 将截图与长截图、贴图、剪贴板历史、离线 OCR、录屏、窗口分屏和访达右键菜单整合在一个原生 Swift 菜单栏应用中，减少同时安装多个常驻工具的开销。</p></details>
     <details><summary>如何更新？</summary><p>在「偏好设置 → 通用」中检查更新。手动安装请选择 DMG，ZIP 用于应用内更新。</p></details>
   </section>
 </main>

@@ -25,13 +25,71 @@
     "@type": "SoftwareApplication",
     "name": "xTools",
     "url": "https://wymanlee01.github.io/xTools/en/",
-    "description": "Use xTools from the macOS menu bar to annotate screenshots, pin images, search clipboard history, read text with OCR, record your screen and tile windows.",
+    "inLanguage": "en",
+    "description": "Use xTools from the macOS menu bar to annotate screenshots, capture scrolling pages, pick colors, pin images, search local clipboard history, run offline OCR, record your screen, tile windows and extend Finder.",
     "operatingSystem": "macOS 14+",
     "processorRequirements": "Apple silicon",
     "applicationCategory": "UtilitiesApplication",
+    "featureList": [
+      "Screenshot annotation, scrolling capture and color picker",
+      "Pin images, PDFs and text above other windows",
+      "Local clipboard history and favorites with password manager exclusions",
+      "Offline OCR via macOS Vision with QR code priority",
+      "Region screen recording (MP4/MOV, optional system audio and mic)",
+      "Window tiling and cross-display movement",
+      "Finder extension for new files, custom templates and path copying"
+    ],
     "downloadUrl": "https://github.com/wymanlee01/xTools/releases/latest",
     "screenshot": "https://wymanlee01.github.io/xTools/images/clipboard.png",
     "sameAs": "https://github.com/wymanlee01/xTools"
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Does it run on Intel Macs?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The current build requires Apple silicon and macOS 14 or later."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Where is clipboard history stored?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "History stays locally on your Mac at ~/Library/Application Support/xTools/clipboard/, keeping up to 300 non-favorite items for 30 days by default. Keychain Access, Passwords, 1Password, Bitwarden and LastPass are excluded by default, and concealed, transient or auto-generated items are skipped."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which languages does OCR support and does it work offline?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "OCR runs locally using macOS Vision without an internet connection, supporting Simplified and Traditional Chinese, English, French, Italian, German, Spanish and Portuguese. QR codes take priority when present."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How is xTools different from single-purpose Mac utilities?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "xTools combines screenshots, scrolling capture, pinning, clipboard history, offline OCR, screen recording, window tiling and Finder actions in one native Swift menu bar app."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I update?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Check for updates in Preferences → General. Use the DMG for manual installation. The ZIP is for in-app updates."
+        }
+      }
+    ]
   }
   </script>
 </head>
@@ -64,13 +122,13 @@
     <p>Expand a tool for tips. Hold fn if the keys control brightness or volume.</p>
     <div class="columns">
     <div>
-      <details><summary><kbd>F1</kbd>Screenshot</summary><p>Drag over an area or click a window. Annotate it, then press Return to copy, Space to save or T to pin.</p></details>
+      <details><summary><kbd>F1</kbd>Screenshot</summary><p>Drag over an area or click a window. Annotate it, then press Return to copy, Space to save or T to pin. Press S for scrolling capture, or C / ⇧C to pick a color before selecting.</p></details>
       <details><summary><kbd>F2</kbd>Pin to screen</summary><p>Keep copied text or an image above your work. Scroll to zoom, Option-scroll to change opacity or double-click to dismiss.</p></details>
-      <details open><summary><kbd>F3</kbd>Clipboard history</summary><p>Search your recent copies. Press Space with an empty search field to preview, or Shift-Return to paste plain text.</p></details>
-      <details><summary><kbd>F4</kbd>Text recognition</summary><p>Select text in an image or video and press Return for OCR. QR codes take priority if present.</p></details>
-      <details><summary><kbd>F5</kbd>Screen recording</summary><p>Select a region and confirm. Press Shift-F5 to pause or resume, and F5 to finish.</p></details>
+      <details open><summary><kbd>F3</kbd>Clipboard history</summary><p>Search your recent copies locally. Press Space with an empty search field to preview, or Shift-Return to paste plain text. Password managers are excluded by default.</p></details>
+      <details><summary><kbd>F4</kbd>Text recognition</summary><p>Offline OCR via macOS Vision for images or video frames, supporting Chinese, English, French, Italian, German, Spanish and Portuguese. QR codes take priority if present.</p></details>
+      <details><summary><kbd>F5</kbd>Screen recording</summary><p>Select a region and confirm. Press Shift-F5 to pause or resume, and F5 to finish. Saves MP4 or MOV with optional system audio.</p></details>
       <details><summary><kbd>⌃⌥←</kbd>Window tiling</summary><p>Use Control-Option-Left or Right to tile windows side by side. Control-Option-Delete restores the active window.</p></details>
-      <details><summary><kbd>Finder</kbd>Finder extension</summary><p>Enable the Finder extension in System Settings, then right-click to create Markdown, Word or Excel files or copy a path.</p></details>
+      <details><summary><kbd>Finder</kbd>Finder extension</summary><p>Enable the Finder extension in System Settings, then right-click to create Text, Markdown, RTF, Word or Excel files (plus custom templates), or copy a path.</p></details>
     </div>
     <figure>
       <a href="../images/settings.png"><img loading="lazy" width="1640" height="1280" src="../images/settings.png" alt="Open full-size clipboard preferences in Chinese"></a>
@@ -87,6 +145,9 @@
     </ol>
     <h2>FAQ</h2>
     <details><summary>Does it run on Intel Macs?</summary><p>The current build requires Apple silicon and macOS 14 or later.</p></details>
+    <details><summary>Where is clipboard history stored?</summary><p>History stays locally on your Mac at <code>~/Library/Application Support/xTools/clipboard/</code>, keeping up to 300 non-favorite items for 30 days by default. Keychain Access, Passwords, 1Password, Bitwarden and LastPass are excluded by default, and concealed, transient or auto-generated items are skipped.</p></details>
+    <details><summary>Which languages does OCR support and does it work offline?</summary><p>OCR runs locally using macOS Vision without an internet connection, supporting Simplified and Traditional Chinese, English, French, Italian, German, Spanish and Portuguese. QR codes take priority when present.</p></details>
+    <details><summary>How is xTools different from single-purpose Mac utilities?</summary><p>xTools combines screenshots, scrolling capture, pinning, clipboard history, offline OCR, screen recording, window tiling and Finder actions in one native Swift menu bar app.</p></details>
     <details><summary>How do I update?</summary><p>Check for updates in Preferences → General. Use the DMG for manual installation. The ZIP is for in-app updates.</p></details>
   </section>
 </main>
